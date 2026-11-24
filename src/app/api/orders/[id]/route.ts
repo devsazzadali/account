@@ -6,8 +6,11 @@
 //           (submit_payment is refused — see the case below)
 //   admin:  verify_payment (via /api/admin/payments) | deliver | complete |
 //           cancel | refund | resolve_dispute | progress | add_proof |
-//           deliver_service | deliver_units | cancel_remainder
+//           deliver_service | deliver_units | cancel_remainder |
+//           start_trading | submit_unit | submit_units_bulk |
+//           confirm_delivered | resend_delivery
 
+import { after } from "next/server";
 import { getSessionContext, unauthorized, forbidden, isDeactivatedManager, type SessionContext } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { flushEmailOutbox } from "@/src/lib/mailer";
@@ -21,6 +24,10 @@ import {
   confirmReceipt,
   openDispute,
   deliverManually,
+  startTrading,
+  submitDeliveryUnits,
+  confirmDelivery,
+  resendDelivery,
   adminCompleteOrder,
   adminRefundOrder,
   resolveDispute,
@@ -41,6 +48,7 @@ async function loadOrder(id: string) {
       events: { orderBy: { createdAt: "asc" } },
       review: { select: { id: true } },
       proofs: { orderBy: { createdAt: "asc" } },
+      user: { select: { username: true, fullName: true, email: true } },
     },
   });
 }
@@ -58,7 +66,20 @@ async function hasStaffStanding(ctx: SessionContext): Promise<boolean> {
 
 function shape(row: Record<string, unknown>) {
   const { product, ...rest } = serializeRow(row);
-  return { ...rest, order_number: orderCode(String(row.id ?? "")), products: product };
+  // Buyer display name: profile name → profile username → the order's
+  // own username snapshot → email prefix. The admin desk must never
+  // show "Anonymous" for a buyer who has any of these (orders seeded
+  // outside checkout can carry a null username snapshot).
+  const profile = (rest.user ?? null) as { username?: string | null; full_name?: string | null; email?: string | null } | null;
+  const email = String(rest.customer_email || profile?.email || "");
+  const buyer_name =
+    profile?.full_name ||
+    profile?.username ||
+    (rest.username as string | null) ||
+    (email.includes("@") ? email.split("@")[0] : null) ||
+    "Buyer";
+  const buyer_username = profile?.username || (rest.username as string | null) || null;
+  return { ...rest, buyer_name, buyer_username, order_number: orderCode(String(row.id ?? "")), products: product };
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -73,6 +94,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   order = (await maybeReleaseEscrow(order)) as typeof order;
   const fresh = await loadOrder(id);
+  // A lazy escrow release on this read may have queued a completion
+  // email — flush it under after() so it actually leaves.
+  after(() => flushEmailOutbox());
   return Response.json({ order: shape(fresh as unknown as Record<string, unknown>) });
 }
 
@@ -115,6 +139,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           twoFactorSecret: body.two_factor_secret || body.twoFactorSecret || undefined,
           recoveryEmail: body.recovery_email || body.recoveryEmail || undefined,
         });
+        break;
+      case "start_trading":
+        if (!isAdmin) return forbidden();
+        result = await startTrading(id);
+        break;
+      case "submit_unit":
+        if (!isAdmin) return forbidden();
+        result = await submitDeliveryUnits(id, [body.unit ?? body]);
+        break;
+      case "submit_units_bulk":
+        if (!isAdmin) return forbidden();
+        result = await submitDeliveryUnits(id, body.units);
+        break;
+      case "confirm_delivered":
+        if (!isAdmin) return forbidden();
+        result = await confirmDelivery(id);
+        break;
+      case "resend_delivery":
+        if (!isAdmin) return forbidden();
+        result = await resendDelivery(id);
         break;
       case "complete":
         if (!isAdmin) return forbidden();
@@ -159,7 +203,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         return Response.json({ error: `Unknown action: ${action}` }, { status: 400 });
     }
     const fresh = await loadOrder(id);
-    void flushEmailOutbox();
+    // after(): the flush must survive the response on serverless — a
+    // bare fire-and-forget promise can be frozen once the response is
+    // sent, leaving queued mail "pending" forever.
+    after(() => flushEmailOutbox());
     return Response.json({
       ok: true,
       result: result ? serializeRow(result as Record<string, unknown>) : null,

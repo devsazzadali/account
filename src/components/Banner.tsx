@@ -26,19 +26,19 @@ export function Banner({
 
   if (compact) {
     return (
-      <div className="relative overflow-hidden w-full bg-slate-50 border-b border-slate-200">
+      <div className="relative overflow-hidden w-full bg-[linear-gradient(180deg,#f4faf6_0%,#eef6f1_100%)] border-b border-slate-900/[0.07]">
         <div className="absolute top-[-60%] left-[-10%] w-[50%] h-[220%] bg-primary-500/10 blur-[100px] rounded-full pointer-events-none"></div>
-        <div className="absolute top-[20%] right-[-10%] w-[50%] h-[220%] bg-blue-500/10 blur-[100px] rounded-full pointer-events-none"></div>
+        <div className="absolute top-[20%] right-[-10%] w-[50%] h-[220%] bg-teal-500/10 blur-[100px] rounded-full pointer-events-none"></div>
         <div className="container mx-auto px-4 max-w-7xl relative z-10 py-6 md:py-8 flex items-center justify-center">
           <h1 className="text-[1.7rem] leading-none sm:text-4xl font-display font-bold tracking-tight text-slate-900 italic text-center">
             {headline ? (
               <>
                 {headline.head}
                 {headline.head ? " " : ""}
-                <span className="bg-gradient-to-r from-primary-600 to-blue-600 bg-clip-text text-transparent">{headline.tail}</span>
+                <span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">{headline.tail}</span>
               </>
             ) : (
-              <>Account<span className="bg-gradient-to-r from-primary-600 to-blue-600 bg-clip-text text-transparent">Store</span></>
+              <>Account<span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">Store</span></>
             )}
           </h1>
         </div>
@@ -48,17 +48,28 @@ export function Banner({
 
   return (
     <div
-      className="relative overflow-hidden w-full bg-slate-50 border-b border-slate-200 min-h-[240px] md:min-h-[320px]"
+      className="relative overflow-hidden w-full bg-[linear-gradient(180deg,#f7fbf8_0%,#edf6f0_52%,#f4f8f5_100%)] border-b border-slate-900/[0.07] min-h-[240px] md:min-h-[320px]"
     >
       {hero.imageUrl && (
         <img src={hero.imageUrl} alt="" aria-hidden className="absolute inset-0 w-full h-full object-cover" />
       )}
-      {/* Background Gradient Orbs */}
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[150%] bg-primary-500/10 blur-[120px] rounded-full pointer-events-none"></div>
-      <div className="absolute top-[20%] right-[-10%] w-[50%] h-[150%] bg-blue-500/10 blur-[120px] rounded-full pointer-events-none"></div>
+      {/* Background Gradient Orbs — mint and teal, the brand's own hues */}
+      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[150%] bg-primary-500/[0.13] blur-[120px] rounded-full pointer-events-none"></div>
+      <div className="absolute top-[20%] right-[-10%] w-[50%] h-[150%] bg-teal-500/[0.11] blur-[120px] rounded-full pointer-events-none"></div>
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[70%] h-40 bg-white/50 blur-[90px] rounded-full pointer-events-none"></div>
 
-      {/* Subtle Grid Pattern Overlay */}
-      <div className="absolute inset-0 bg-[url('https://transparenttextures.com/patterns/cubes.png')] opacity-[0.03] pointer-events-none mix-blend-multiply"></div>
+      {/* Fine dot lattice — pure CSS, no external texture fetch */}
+      <div
+        className="absolute inset-0 opacity-[0.35] pointer-events-none"
+        style={{
+          backgroundImage: "radial-gradient(rgba(12, 76, 46, 0.055) 1px, transparent 1.4px)",
+          backgroundSize: "22px 22px",
+          maskImage: "radial-gradient(ellipse 90% 80% at 50% 20%, black 30%, transparent 75%)",
+          WebkitMaskImage: "radial-gradient(ellipse 90% 80% at 50% 20%, black 30%, transparent 75%)",
+        }}
+      ></div>
+      {/* Bottom fade so the hero melts into the page instead of cutting */}
+      <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-b from-transparent to-[#f4f8f5] pointer-events-none"></div>
 
       <div
         className={`container mx-auto px-4 max-w-7xl relative z-10 flex items-center justify-center ${
@@ -71,7 +82,7 @@ export function Banner({
 
           {/* Badge */}
           {hero.badgeText && (
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/90 backdrop-blur border border-primary-200/80 text-primary-700 text-[13px] font-semibold tracking-wide shadow-[0_4px_16px_-6px_rgba(23,153,92,0.25)]">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/85 backdrop-blur border border-primary-200/70 ring-1 ring-white/70 text-primary-700 text-[13px] font-semibold tracking-wide shadow-[0_4px_16px_-6px_rgba(23,153,92,0.25)]">
               <Sparkles className="w-4 h-4 text-primary-500" />
               <span>{hero.badgeText}</span>
             </div>
@@ -87,10 +98,10 @@ export function Banner({
               <>
                 {headline.head}
                 {headline.head ? " " : ""}
-                <span className="bg-gradient-to-r from-primary-600 to-blue-600 bg-clip-text text-transparent">{headline.tail}</span>
+                <span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">{headline.tail}</span>
               </>
             ) : (
-              <>Account<span className="bg-gradient-to-r from-primary-600 to-blue-600 bg-clip-text text-transparent">Store</span></>
+              <>Account<span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">Store</span></>
             )}
           </h1>
 
@@ -105,7 +116,7 @@ export function Banner({
               {hero.primaryCta && (
                 <a
                   href={hero.primaryCta.link}
-                  className="inline-flex items-center gap-2 px-7 py-3 min-h-[44px] rounded-xl bg-primary-600 text-white text-[12px] font-black uppercase tracking-widest shadow-xl shadow-primary-600/20 hover:bg-primary-700 transition-all active:scale-95"
+                  className="btn-primary inline-flex items-center gap-2 px-7 py-3 min-h-[44px] rounded-xl text-[12px] font-black uppercase tracking-widest active:scale-95"
                 >
                   {hero.primaryCta.text}
                   <ArrowRight className="w-4 h-4" />
@@ -114,7 +125,7 @@ export function Banner({
               {hero.secondaryCta && (
                 <a
                   href={hero.secondaryCta.link}
-                  className="inline-flex items-center gap-2 px-7 py-3 min-h-[44px] rounded-xl bg-white/85 border border-slate-300 text-slate-800 text-[12px] font-black uppercase tracking-widest hover:border-primary-400 hover:text-primary-700 transition-all active:scale-95"
+                  className="inline-flex items-center gap-2 px-7 py-3 min-h-[44px] rounded-xl bg-white/85 border border-slate-900/[0.12] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.15)] text-slate-800 text-[12px] font-black uppercase tracking-widest hover:border-primary-400 hover:text-primary-700 transition-all active:scale-95"
                 >
                   {hero.secondaryCta.text}
                 </a>

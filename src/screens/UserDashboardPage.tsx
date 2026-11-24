@@ -143,7 +143,7 @@ export function UserDashboardPage() {
             changes are paused. Your order history is unchanged. If you believe this is
             a mistake, please contact the store through the contact page.
           </p>
-          <button onClick={handleLogout} className="px-8 py-4 bg-primary-600 text-white rounded-2xl text-[12px] font-black uppercase tracking-widest hover:bg-slate-800 transition-all inline-flex items-center gap-2">
+          <button onClick={handleLogout} className="btn-primary px-8 py-4 rounded-2xl text-[12px] font-black uppercase tracking-widest inline-flex items-center gap-2">
             <LogOut size={16} /> Sign Out
           </button>
         </div>
@@ -152,22 +152,22 @@ export function UserDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FB] font-sans">
+    <div className="min-h-screen font-sans">
       <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row min-h-screen">
 
         {/* ── Left Sidebar ── */}
-        <aside className="w-full lg:w-[300px] bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-4 sm:p-6 lg:p-8 flex flex-col shrink-0 max-lg:sticky max-lg:top-16 max-lg:z-30">
+        <aside className="w-full lg:w-[300px] bg-white/90 backdrop-blur border-b lg:border-b-0 lg:border-r border-slate-900/[0.07] p-4 sm:p-6 lg:p-8 flex flex-col shrink-0 max-lg:sticky max-lg:top-16 max-lg:z-30">
            {/* User Profile Card */}
            {loading ? (
-              <div className="flex items-center gap-4 mb-8 p-4 bg-slate-50 rounded-3xl border border-slate-100 animate-pulse" aria-label="Loading profile">
-                 <div className="w-14 h-14 rounded-2xl bg-slate-200 shrink-0" />
+              <div className="flex items-center gap-4 mb-8 p-4 bg-slate-50 rounded-3xl border border-slate-100" aria-label="Loading profile">
+                 <div className="skeleton w-14 h-14 rounded-2xl shrink-0" />
                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="h-4 bg-slate-200 rounded-full w-3/4" />
-                    <div className="h-2.5 bg-slate-200 rounded-full w-1/2" />
+                    <div className="skeleton h-4 rounded-full w-3/4" />
+                    <div className="skeleton h-2.5 rounded-full w-1/2" />
                  </div>
               </div>
            ) : (
-           <div className="flex items-center gap-4 mb-4 lg:mb-8 p-4 bg-slate-50 rounded-3xl border border-slate-100">
+           <div className="flex items-center gap-4 mb-4 lg:mb-8 p-4 bg-gradient-to-br from-primary-50/90 via-white to-white rounded-3xl border border-primary-100/80 shadow-card">
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center text-white shadow-lg shadow-primary-500/20 shrink-0 overflow-hidden">
                  {profile?.avatar_url ? (
                     <img src={profile.avatar_url} className="w-full h-full object-cover rounded-2xl" alt="" />
@@ -193,7 +193,7 @@ export function UserDashboardPage() {
                   onClick={() => selectTab(item.id)}
                   className={`flex items-center gap-3 px-5 py-3.5 rounded-2xl text-[14px] font-bold transition-all group whitespace-nowrap ${
                     activeTab === item.id
-                    ? "bg-primary-600 text-white shadow-xl shadow-primary-600/25"
+                    ? "btn-primary text-white"
                     : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
                   }`}
                 >
@@ -256,7 +256,7 @@ function paymentLabel(p?: string) {
 function statusChipClass(status?: string) {
   switch (status) {
     case 'Completed': return 'bg-emerald-50 text-emerald-600';
-    case 'Delivering': return 'bg-blue-50 text-blue-600';
+    case 'Delivering': return 'bg-teal-50 text-teal-700';
     case 'Disputed': return 'bg-red-50 text-red-600';
     case 'Canceled': case 'Refunded': return 'bg-slate-100 text-slate-500';
     default: return 'bg-amber-50 text-amber-600';
@@ -325,15 +325,15 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
        <AnnouncementsCard />
 
        {/* Recent orders */}
-       <div className="bg-white border border-slate-200 rounded-[2.5rem] p-6 md:p-8 shadow-sm">
+       <div className="bg-white border border-slate-900/[0.07] rounded-[2.5rem] p-6 md:p-8 shadow-card">
           <div className="flex items-center justify-between mb-6">
              <h3 className="text-xl font-black text-slate-900">Recent Orders</h3>
              <button onClick={() => setActiveTab('orders')} className="text-[12px] font-black text-primary-600 uppercase tracking-widest flex items-center gap-2 hover:underline py-2.5 -my-1 px-1 -mx-1 min-h-[44px]">View All <ArrowRight size={14} /></button>
           </div>
           {orders.length === 0 ? (
              <div className="text-center py-6">
-                <div className="w-14 h-14 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center mx-auto mb-4">
-                   <Package size={24} className="text-slate-300" />
+                <div className="w-14 h-14 rounded-2xl bg-primary-50 ring-1 ring-primary-100 flex items-center justify-center mx-auto mb-4">
+                   <Package size={24} className="text-primary-300" />
                 </div>
                 <h4 className="text-[16px] font-black text-slate-900 mb-1.5">No orders yet</h4>
                 <p className="text-sm text-slate-500 font-medium leading-relaxed max-w-md mx-auto mb-6">
@@ -341,14 +341,14 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
                    unlock the credentials in its Credential Vault, confirm receipt, or open a dispute —
                    every payment is held in escrow until delivery is confirmed.
                 </p>
-                <Link href="/" className="inline-flex items-center gap-2 px-7 py-3.5 bg-primary-600 text-white rounded-2xl text-[12px] font-black uppercase tracking-widest hover:opacity-90 transition-all">
+                <Link href="/" className="btn-primary inline-flex items-center gap-2 px-7 py-3.5 rounded-2xl text-[12px] font-black uppercase tracking-widest">
                    Browse the Store <ArrowRight size={14} />
                 </Link>
              </div>
           ) : (
           <div className="space-y-3">
              {orders.slice(0, 4).map((order: any) => (
-                <Link key={order.id} href={`/order/${order.id}`} className="flex items-center justify-between gap-4 p-4 sm:p-5 bg-slate-50 rounded-3xl border border-slate-100 hover:border-primary-300 transition-all">
+                <Link key={order.id} href={`/order/${order.id}`} className="flex items-center justify-between gap-4 p-4 sm:p-5 bg-slate-50/70 rounded-3xl border border-slate-900/[0.05] hover:bg-white hover:border-primary-300 hover:shadow-card transition-all">
                    <div className="flex items-center gap-4 min-w-0">
                       <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0"><img src={order.products?.image} className="w-full h-full object-cover" alt="" /></div>
                       <div className="min-w-0">
@@ -368,7 +368,7 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
        </div>
 
        {/* Support card */}
-       <div className="bg-white border border-slate-200 rounded-[2.5rem] p-6 md:p-8 shadow-sm flex flex-col md:flex-row md:items-center gap-6">
+       <div className="bg-white border border-slate-900/[0.07] rounded-[2.5rem] p-6 md:p-8 shadow-card flex flex-col md:flex-row md:items-center gap-6">
           <div className="flex items-start gap-4 flex-1">
              <div className="w-12 h-12 rounded-2xl bg-primary-50 flex items-center justify-center shrink-0">
                 <LifeBuoy size={24} className="text-primary-600" />
@@ -381,7 +381,7 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
                 </p>
              </div>
           </div>
-          <button onClick={() => setActiveTab('messages')} className="px-7 py-3.5 bg-primary-600 text-white rounded-2xl text-[12px] font-black uppercase tracking-widest hover:opacity-90 transition-all shrink-0">
+          <button onClick={() => setActiveTab('messages')} className="btn-primary px-7 py-3.5 rounded-2xl text-[12px] font-black uppercase tracking-widest shrink-0">
              Message Support
           </button>
        </div>
@@ -391,10 +391,10 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
 
 function SummaryCard({ icon, label, value, sub, actionLabel, actionIcon, onAction, valueSmall }: any) {
   return (
-    <div className="bg-white border border-slate-200 rounded-[2rem] p-6 shadow-sm flex flex-col">
-       <div className="w-11 h-11 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center mb-4">{icon}</div>
+    <div className="bg-white border border-slate-900/[0.07] rounded-[2rem] p-6 shadow-card hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-300 flex flex-col">
+       <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 text-white shadow-cta flex items-center justify-center mb-4">{icon}</div>
        <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{label}</div>
-       <div className={`${valueSmall ? "text-[22px]" : "text-3xl"} font-black text-slate-900 leading-tight`}>{value}</div>
+       <div className={`${valueSmall ? "text-[22px]" : "text-3xl"} font-display font-black text-slate-900 leading-tight tabular-nums`}>{value}</div>
        <div className="text-[12px] text-slate-400 font-medium mt-1 flex-1">{sub}</div>
        <button onClick={onAction} className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-black text-primary-600 uppercase tracking-widest hover:underline self-start min-h-[44px] py-2 px-1 -mx-1">
           {actionIcon}{actionLabel}<ArrowRight size={13} />
@@ -412,9 +412,9 @@ function OrderManifest({ orders }: any) {
        </header>
 
        {orders.length === 0 && (
-          <div className="bg-white border border-slate-200 rounded-[2.5rem] p-10 md:p-14 shadow-sm text-center">
-             <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center mx-auto mb-5">
-                <Package size={28} className="text-slate-300" />
+          <div className="bg-white border border-slate-900/[0.07] rounded-[2.5rem] p-10 md:p-14 shadow-card text-center">
+             <div className="w-16 h-16 rounded-2xl bg-primary-50 ring-1 ring-primary-100 flex items-center justify-center mx-auto mb-5">
+                <Package size={28} className="text-primary-300" />
              </div>
              <h3 className="text-xl font-black text-slate-900 mb-2">No orders yet</h3>
              <p className="text-sm text-slate-500 font-medium leading-relaxed max-w-md mx-auto mb-8">
@@ -422,7 +422,7 @@ function OrderManifest({ orders }: any) {
                 unlock the credentials in its Credential Vault, confirm receipt, or open a dispute —
                 every payment is held in escrow until delivery is confirmed.
              </p>
-             <Link href="/" className="inline-flex items-center gap-2 px-8 py-4 bg-primary-600 text-white rounded-2xl text-[12px] font-black uppercase tracking-widest hover:opacity-90 transition-all">
+             <Link href="/" className="btn-primary inline-flex items-center gap-2 px-8 py-4 rounded-2xl text-[12px] font-black uppercase tracking-widest">
                 Browse the Store <ArrowRight size={14} />
              </Link>
           </div>
@@ -430,7 +430,7 @@ function OrderManifest({ orders }: any) {
 
        <div className="space-y-4">
           {orders.map((order: any) => (
-             <div key={order.id} className="bg-white border border-slate-200 rounded-[2.5rem] p-6 shadow-sm hover:border-primary-300 transition-all group">
+             <div key={order.id} className="bg-white border border-slate-900/[0.07] rounded-[2.5rem] p-6 shadow-card hover:border-primary-300 hover:shadow-card-hover transition-all group">
                 <div className="flex flex-col md:flex-row items-center justify-between gap-6">
                    <div className="flex items-center gap-6">
                       <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
@@ -450,7 +450,7 @@ function OrderManifest({ orders }: any) {
                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{new Date(order.created_at).toLocaleDateString()}</div>
                          <div className="text-[9px] font-black uppercase tracking-widest text-slate-400">{paymentLabel(order.payment_status)}</div>
                       </div>
-                      <Link href={`/order/${order.id}`} className="px-6 py-3 min-h-[44px] bg-primary-600 text-white rounded-xl text-[12px] font-black uppercase tracking-widest hover:bg-primary-700 transition-all flex items-center gap-2">View Order <ArrowRight size={16} /></Link>
+                      <Link href={`/order/${order.id}`} className="btn-primary px-6 py-3 min-h-[44px] rounded-xl text-[12px] font-black uppercase tracking-widest flex items-center gap-2">View Order <ArrowRight size={16} /></Link>
                    </div>
                 </div>
              </div>
@@ -465,30 +465,30 @@ function OrderManifest({ orders }: any) {
  *  appears blank with only a spinner. */
 function DashboardSkeleton() {
   return (
-    <div className="space-y-8 animate-pulse" aria-label="Loading dashboard">
+    <div className="space-y-8" aria-label="Loading dashboard">
        <div className="space-y-3">
-          <div className="h-10 bg-slate-200 rounded-2xl w-64" />
-          <div className="h-4 bg-slate-200 rounded-full w-96 max-w-full" />
+          <div className="h-10 skeleton rounded-2xl w-64" />
+          <div className="h-4 skeleton rounded-full w-96 max-w-full" />
        </div>
        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
           {[0, 1, 2, 3].map((i) => (
-             <div key={i} className="bg-white border border-slate-200 rounded-[2rem] p-6 shadow-sm space-y-3">
-                <div className="w-11 h-11 bg-slate-200 rounded-xl" />
-                <div className="h-3 bg-slate-200 rounded-full w-24" />
-                <div className="h-8 bg-slate-200 rounded-xl w-16" />
+             <div key={i} className="bg-white border border-slate-900/[0.07] rounded-[2rem] p-6 shadow-card space-y-3">
+                <div className="w-11 h-11 skeleton rounded-xl" />
+                <div className="h-3 skeleton rounded-full w-24" />
+                <div className="h-8 skeleton rounded-xl w-16" />
              </div>
           ))}
        </div>
-       <div className="bg-white border border-slate-200 rounded-[2.5rem] p-8 shadow-sm space-y-4">
-          <div className="h-5 bg-slate-200 rounded-full w-48" />
+       <div className="bg-white border border-slate-900/[0.07] rounded-[2.5rem] p-8 shadow-card space-y-4">
+          <div className="h-5 skeleton rounded-full w-48" />
           {[0, 1].map((i) => (
              <div key={i} className="flex items-center gap-4 p-5 bg-slate-50 rounded-3xl border border-slate-100">
-                <div className="w-12 h-12 rounded-xl bg-slate-200 shrink-0" />
+                <div className="skeleton w-12 h-12 rounded-xl shrink-0" />
                 <div className="flex-1 space-y-2">
-                   <div className="h-3.5 bg-slate-200 rounded-full w-1/3" />
-                   <div className="h-2.5 bg-slate-200 rounded-full w-1/5" />
+                   <div className="h-3.5 skeleton rounded-full w-1/3" />
+                   <div className="h-2.5 skeleton rounded-full w-1/5" />
                 </div>
-                <div className="h-4 bg-slate-200 rounded-full w-14" />
+                <div className="h-4 skeleton rounded-full w-14" />
              </div>
           ))}
        </div>
@@ -508,7 +508,7 @@ function AnnouncementsCard() {
   }, []);
   if (items.length === 0) return null;
   return (
-    <div className="bg-primary-800 rounded-[2.5rem] p-8 shadow-sm text-white">
+    <div className="bg-gradient-to-br from-primary-700 via-primary-800 to-[#052e1b] rounded-[2.5rem] p-8 shadow-panel text-white">
       <h3 className="text-xl font-black mb-6">Store Announcements</h3>
       <div className="space-y-5">
         {items.map((a) => (

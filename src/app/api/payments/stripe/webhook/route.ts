@@ -6,7 +6,9 @@
 // was on must still settle if the toggle is later switched off.
 
 import crypto from "node:crypto";
+import { after } from "next/server";
 import { markStripePaid, creditStripeTopup } from "@/src/lib/order-service";
+import { flushEmailOutbox } from "@/src/lib/mailer";
 import { prisma } from "@/src/lib/db";
 import { getStripeConfig } from "@/src/lib/settings-store";
 
@@ -62,5 +64,10 @@ export async function POST(req: Request) {
       }
     }
   }
+  // Settling a card payment queues lifecycle mail (payment confirmed /
+  // delivered / wallet topped up) inside order-service — flush it here;
+  // this route previously never flushed, so webhook-settled mail waited
+  // for an unrelated later request, or forever.
+  after(() => flushEmailOutbox());
   return Response.json({ received: true });
 }

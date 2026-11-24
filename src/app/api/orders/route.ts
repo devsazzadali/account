@@ -4,6 +4,7 @@
 //   "wallet", the wallet is charged in the same flow and delivery attempted.
 // GET  /api/orders → the signed-in user's orders (admins: all, ?limit=).
 
+import { after } from "next/server";
 import { getSessionContext, unauthorized, isResponse, requireAdmin } from "@/src/lib/auth-server";
 import { createOrder, payOrderWithWallet, maybeReleaseEscrow, ServiceError } from "@/src/lib/order-service";
 import { flushEmailOutbox } from "@/src/lib/mailer";
@@ -34,7 +35,10 @@ export async function POST(req: Request) {
     const withProduct = await prisma.order.findUnique({ where: { id: final.id }, include: { product: true } });
     const shaped = serializeRow(withProduct as unknown as Record<string, unknown>);
     const { product, ...rest } = shaped;
-    void flushEmailOutbox();
+    // after(): the flush must survive the response on serverless — a
+    // bare fire-and-forget promise can be frozen once the response is
+    // sent, leaving queued mail "pending" forever.
+    after(() => flushEmailOutbox());
     return Response.json({ order: { ...rest, order_number: orderCode(final.id), products: product } }, { status: 201 });
   } catch (err) {
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });
@@ -54,6 +58,7 @@ export async function GET(req: Request) {
     });
     const released = await Promise.all(orders.map((o) => maybeReleaseEscrow(o)));
     const rows = serializeRows(released as unknown as Record<string, unknown>[]).map((r) => ({ ...r, order_number: orderCode(String(r.id)) }));
+    after(() => flushEmailOutbox());
     return Response.json({ orders: rows });
   }
   const ctx = await getSessionContext(req);
@@ -69,5 +74,8 @@ export async function GET(req: Request) {
     const { product, ...rest } = r;
     return { ...rest, order_number: orderCode(String(r.id)), products: product };
   });
+  // A lazy escrow release on this read may have queued a completion
+  // email — flush it under after() so it actually leaves.
+  after(() => flushEmailOutbox());
   return Response.json({ orders: shaped });
 }

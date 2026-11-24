@@ -60,14 +60,14 @@ export function InvoicePage() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center gap-4">
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center gap-4">
         <p className="text-sm font-bold text-slate-500">{error}</p>
         <Link href="/dashboard" className="text-[11px] font-black uppercase tracking-widest text-slate-900 underline">Back to my orders</Link>
       </div>
     );
   }
   if (!order) {
-    return <div className="min-h-screen bg-slate-50 flex items-center justify-center"><Loader2 className="animate-spin text-slate-300" size={32} /></div>;
+    return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin text-slate-300" size={32} /></div>;
   }
 
   const total = Number(order.total_price) || 0;

@@ -5,6 +5,7 @@
 // (sent only when the email provider is configured — see mailer).
 // GET → recent announcements (admin).
 
+import { after } from "next/server";
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { queueEmail, flushEmailOutbox } from "@/src/lib/mailer";
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
       }
     }
   });
-  void flushEmailOutbox(100);
+  after(() => flushEmailOutbox(100));
 
   return Response.json({ ok: true, announcement_id: announcement.id, recipients: profiles.length }, { status: 201 });
 }

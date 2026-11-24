@@ -34,7 +34,7 @@ interface PendingTopup {
 }
 
 const txStyle: Record<string, { bg: string; border: string; icon: React.ReactNode; text: string }> = {
-  topup: { bg: "bg-blue-50", border: "border-blue-100", icon: <ArrowDownLeft size={16} className="text-blue-500" />, text: "text-blue-600" },
+  topup: { bg: "bg-teal-50", border: "border-teal-100", icon: <ArrowDownLeft size={16} className="text-teal-600" />, text: "text-teal-700" },
   refund: { bg: "bg-emerald-50", border: "border-emerald-100", icon: <ArrowDownLeft size={16} className="text-emerald-500" />, text: "text-emerald-600" },
   purchase: { bg: "bg-slate-50", border: "border-slate-100", icon: <ArrowUpRight size={16} className="text-slate-500" />, text: "text-slate-600" },
   adjustment: { bg: "bg-slate-50", border: "border-slate-100", icon: <DollarSign size={16} className="text-slate-500" />, text: "text-slate-600" },
@@ -117,8 +117,10 @@ export function WalletDashboard() {
   return (
     <div className="space-y-6 font-sans pb-10">
       {/* Balance hero */}
-      <div className="relative bg-primary-800 rounded-[2.5rem] p-8 overflow-hidden shadow-2xl">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-primary-500/20 blur-[80px] rounded-full" />
+      <div className="relative bg-gradient-to-br from-primary-700 via-primary-800 to-[#052e1b] rounded-[2.5rem] p-8 overflow-hidden shadow-panel">
+        <div className="absolute top-0 right-0 w-64 h-64 bg-primary-500/25 blur-[80px] rounded-full" />
+        <div className="absolute -bottom-24 -left-10 w-72 h-72 bg-teal-400/15 blur-[90px] rounded-full" />
+        <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent" />
         <div className="relative z-10">
           <div className="flex items-center gap-3 mb-6">
             <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center">
@@ -129,7 +131,7 @@ export function WalletDashboard() {
               <p className="text-[10px] font-bold text-white/70">Spendable on any order</p>
             </div>
           </div>
-          <div className="text-4xl font-black text-white mb-1">${balance.toFixed(2)}</div>
+          <div className="text-4xl font-display font-black text-white mb-1 tabular-nums tracking-tight">${balance.toFixed(2)}</div>
           <p className="text-[11px] text-white/50 font-bold uppercase tracking-widest">USD · Updated in real time</p>
 
           <div className="grid grid-cols-3 gap-4 mt-8">
@@ -138,7 +140,7 @@ export function WalletDashboard() {
               { label: "Total Spent", value: `$${totalOut.toFixed(2)}`, icon: <ShoppingBag size={14} /> },
               { label: "Pending Top-ups", value: pending.length, icon: <Clock size={14} /> },
             ].map((s, i) => (
-              <div key={i} className="bg-white/10 border border-white/10 rounded-2xl p-4 text-center">
+              <div key={i} className="bg-white/[0.08] backdrop-blur border border-white/[0.14] rounded-2xl p-4 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
                 <div className="text-white/50 flex justify-center mb-1">{s.icon}</div>
                 <div className="text-lg font-black text-white">{s.value}</div>
                 <div className="text-[8px] font-bold text-white/40 uppercase tracking-widest">{s.label}</div>
@@ -149,7 +151,7 @@ export function WalletDashboard() {
       </div>
 
       {/* Top-up (by card) */}
-      <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm space-y-4">
+      <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card space-y-4">
         <div className="flex items-center gap-2">
           <DollarSign size={16} className="text-primary-600" />
           <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest">Add Money (Card)</h3>
@@ -159,8 +161,8 @@ export function WalletDashboard() {
         ) : (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
-              <input value={amount} onChange={(e) => setAmount(e.target.value)} type="number" min="1" max="1000" step="0.01" placeholder="Amount (USD)" className="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold focus:outline-none focus:border-primary-500 transition-all" />
-              <button disabled={topupBusy} onClick={startCardTopup} className="px-6 py-3.5 bg-primary-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest hover:opacity-90 transition-all disabled:opacity-40 flex items-center justify-center gap-2">
+              <input value={amount} onChange={(e) => setAmount(e.target.value)} type="number" min="1" max="1000" step="0.01" placeholder="Amount (USD)" className="field rounded-2xl px-4 py-3 text-sm font-bold" />
+              <button disabled={topupBusy} onClick={startCardTopup} className="btn-primary px-6 py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2">
                 {topupBusy ? <Loader2 size={14} className="animate-spin" /> : <CreditCard size={14} />} Add Money by Card
               </button>
             </div>
@@ -181,7 +183,7 @@ export function WalletDashboard() {
       </div>
 
       {/* Ledger */}
-      <div className="bg-white rounded-[2rem] border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] shadow-card overflow-hidden">
         <div className="flex items-center justify-between p-6 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Clock size={15} className="text-primary-600" />

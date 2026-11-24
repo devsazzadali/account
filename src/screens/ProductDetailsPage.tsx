@@ -129,7 +129,7 @@ export function ProductDetailsPage({
 
   if (error || !product) {
       return (
-          <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
+          <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
               <AlertCircle size={48} className="text-red-500 mb-4" />
               <h2 className="text-2xl font-bold text-slate-900 mb-2">Asset Not Found</h2>
               <p className="text-slate-400 text-sm mb-8">The digital asset protocol you are looking for has been moved or delisted.</p>
@@ -139,9 +139,9 @@ export function ProductDetailsPage({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-20">
+    <div className="min-h-screen text-slate-900 font-sans pb-20">
       {/* Breadcrumbs */}
-      <div className="border-b border-slate-200 bg-white/80 backdrop-blur-md sticky top-16 z-30 shadow-sm">
+      <div className="border-b border-slate-900/[0.07] bg-white/75 backdrop-blur-md sticky top-16 z-30 shadow-header">
           <div className="container mx-auto px-4 py-4 flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
               <Link href="/" className="hover:text-primary-600 transition-colors py-1">Marketplace</Link>
               <ChevronRight size={12} />
@@ -162,13 +162,13 @@ export function ProductDetailsPage({
               <motion.div
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="relative rounded-[1.75rem] sm:rounded-[2.5rem] overflow-hidden border border-slate-200 bg-white aspect-video group shadow-xl"
+                  className="relative rounded-[1.75rem] sm:rounded-[2.5rem] overflow-hidden border border-slate-900/[0.07] ring-1 ring-slate-900/[0.04] bg-white aspect-video group shadow-panel"
               >
                 <img src={product.image || "https://picsum.photos/seed/default/800/450"} alt={product.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-900/20 via-transparent to-transparent opacity-60"></div>
 
                 <div className="absolute top-4 left-4 sm:top-6 sm:left-6">
-                  <span className="bg-primary-600 text-white px-4 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-widest shadow-xl shadow-primary-500/20">
+                  <span className="bg-gradient-to-r from-primary-600 to-teal-500 text-white px-4 py-1.5 rounded-full ring-1 ring-white/40 text-[10px] font-bold uppercase tracking-widest shadow-lg">
                       {product.badge || "Verified"}
                   </span>
                 </div>
@@ -180,11 +180,11 @@ export function ProductDetailsPage({
                   read as clutter colliding with the picture. As a quiet
                   chip row under the gallery they frame it instead. */}
               <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                 <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-700 shadow-sm">
+                 <div className="bg-white/90 backdrop-blur border border-slate-900/[0.07] rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-700 shadow-card">
                     {dInfo.type === "instant" ? <Zap size={14} className="text-primary-600 fill-current" /> : <Clock size={14} className="text-amber-600" />}
                     {dInfo.label}
                  </div>
-                 <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-700 shadow-sm">
+                 <div className="bg-white/90 backdrop-blur border border-slate-900/[0.07] rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-700 shadow-card">
                     <ShieldCheck size={14} className="text-blue-600" />
                     Escrow Protected
                  </div>
@@ -192,7 +192,7 @@ export function ProductDetailsPage({
             </div>
 
             {/* Tabs Section */}
-            <div className="order-3 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-200 min-h-[300px] shadow-sm">
+            <div className="order-3 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-900/[0.07] min-h-[300px] shadow-card">
                 <div className="flex gap-5 sm:gap-8 border-b border-slate-100 mb-8 overflow-x-auto">
                     {["description", "delivery", "warranty"].map((tab) => (
                         <button
@@ -232,7 +232,7 @@ export function ProductDetailsPage({
                                 {product.specs && product.specs.length > 0 ? (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         {product.specs.map((s) => (
-                                            <div key={s.key} className="flex items-center justify-between gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-100 shadow-sm">
+                                            <div key={s.key} className="flex items-center justify-between gap-3 p-4 bg-slate-50/80 rounded-2xl border border-slate-900/[0.05] shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                                                 <span className="text-slate-400 text-[11px] font-black uppercase tracking-widest">{s.label}</span>
                                                 <span className="text-slate-900 text-xs font-bold text-right">{s.value}</span>
                                             </div>
@@ -241,7 +241,7 @@ export function ProductDetailsPage({
                                 ) : product.description?.includes('--- Properties ---') ? (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         {product.description.split('--- Properties ---')[1].trim().split('\n').filter(Boolean).map((prop, i) => (
-                                            <div key={i} className="flex items-center gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-100 shadow-sm">
+                                            <div key={i} className="flex items-center gap-3 p-4 bg-slate-50/80 rounded-2xl border border-slate-900/[0.05] shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                                                 <BadgeCheck size={18} className="text-primary-600 shrink-0" />
                                                 <span className="text-slate-900 text-xs font-bold">{prop.trim()}</span>
                                             </div>
@@ -275,14 +275,14 @@ export function ProductDetailsPage({
             </div>
 
             {/* Reviews */}
-            <div className="order-4 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-200 shadow-sm">
+            <div className="order-4 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-900/[0.07] shadow-card">
                 <h3 className="text-sm font-bold text-slate-900 uppercase tracking-widest mb-6">Customer Reviews ({reviews.length})</h3>
                 {reviews.length === 0 ? (
                     <p className="text-sm text-slate-400 font-medium mb-6">No reviews yet — be the first to review this product after your purchase.</p>
                 ) : (
                     <div className="space-y-4 mb-8">
                         {reviews.map((r) => (
-                            <div key={r.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                            <div key={r.id} className="p-4 bg-slate-50/80 rounded-2xl border border-slate-900/[0.05]">
                                 <div className="flex items-center justify-between mb-1.5">
                                     <span className="text-xs font-bold text-slate-900">{r.username || "Customer"}</span>
                                     <span className="flex items-center gap-0.5">
@@ -308,7 +308,7 @@ export function ProductDetailsPage({
                     <p className="text-sm text-slate-500 font-medium leading-relaxed">
                         Reviews are tied to real purchases: once your order is completed, you can rate it — including delivery speed and service — right from the order page.
                     </p>
-                    <Link href="/dashboard?tab=orders" className="inline-block mt-3 px-6 py-3.5 bg-slate-900 text-white rounded-xl text-[11px] font-black uppercase tracking-widest hover:bg-slate-800 transition-all">
+                    <Link href="/dashboard?tab=orders" className="btn-primary inline-block mt-3 px-6 py-3.5 rounded-xl text-[11px] font-black uppercase tracking-widest">
                         Go to My Orders
                     </Link>
                 </div>
@@ -317,8 +317,9 @@ export function ProductDetailsPage({
 
           {/* Right Column: Order Panel */}
           <div className="contents lg:block lg:col-span-5 lg:space-y-6">
-            <div className="order-2 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-6 sm:p-8 xl:p-10 border border-slate-200 relative overflow-hidden shadow-xl">
-              <div className="absolute -top-10 -right-10 w-40 h-40 bg-primary-500/5 blur-[60px] rounded-full"></div>
+            <div className="order-2 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-6 sm:p-8 xl:p-10 border border-slate-900/[0.07] relative overflow-hidden shadow-panel">
+              <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary-500 via-emerald-400 to-teal-400"></div>
+              <div className="absolute -top-10 -right-10 w-40 h-40 bg-primary-500/[0.07] blur-[60px] rounded-full"></div>
               
               <div className="relative z-10">
                 <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 mb-4 leading-tight">{product.title}</h1>
@@ -335,7 +336,7 @@ export function ProductDetailsPage({
                 <div className="mb-6">
                     <div className="text-[10px] text-primary-600 font-bold uppercase tracking-[0.3em] mb-2">Market Settlement</div>
                     <div className="flex items-baseline gap-2">
-                        <span className="text-4xl font-display font-bold text-slate-900">${unitPrice.toFixed(2)}</span>
+                        <span className="text-4xl font-display font-bold text-slate-900 tabular-nums">${unitPrice.toFixed(2)}</span>
                         <span className="text-slate-400 text-xs font-bold uppercase">USD</span>
                     </div>
                     {etaLine(product.deliveryEtaHours) ? (
@@ -389,12 +390,12 @@ export function ProductDetailsPage({
                 </div>
 
                 <div className="space-y-4 mb-6">
-                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-200 shadow-inner">
+                    <div className="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-900/[0.08] shadow-[inset_0_1px_3px_rgba(15,23,42,0.05)]">
                         <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Quantity{minQty > 1 ? ` (min ${minQty})` : ""}</span>
                         <div className="flex items-center gap-4">
-                            <button onClick={() => setQuantity(Math.max(minQty, qty - 1))} aria-label="Decrease quantity" className="w-11 h-11 flex items-center justify-center text-slate-400 hover:text-primary-600 transition-colors"><Minus size={16} /></button>
+                            <button onClick={() => setQuantity(Math.max(minQty, qty - 1))} aria-label="Decrease quantity" className="w-11 h-11 flex items-center justify-center rounded-full text-slate-400 hover:text-primary-700 hover:bg-primary-50 transition-colors"><Minus size={16} /></button>
                             <span className="text-lg font-bold text-slate-900 w-6 text-center">{qty}</span>
-                            <button onClick={() => setQuantity(Math.min(stockCap || minQty, qty + 1))} aria-label="Increase quantity" className="w-11 h-11 flex items-center justify-center text-slate-400 hover:text-primary-600 transition-colors"><Plus size={16} /></button>
+                            <button onClick={() => setQuantity(Math.min(stockCap || minQty, qty + 1))} aria-label="Increase quantity" className="w-11 h-11 flex items-center justify-center rounded-full text-slate-400 hover:text-primary-700 hover:bg-primary-50 transition-colors"><Plus size={16} /></button>
                         </div>
                     </div>
                 </div>
@@ -407,7 +408,7 @@ export function ProductDetailsPage({
                     ) : (
                         <Link
                             href={`/checkout/${product.id}?quantity=${qty}${activeVariant ? `&variant=${encodeURIComponent(activeVariant.label)}` : ""}`}
-                            className="w-full bg-gradient-to-r from-primary-600 to-primary-500 hover:scale-[1.02] active:scale-[0.98] text-white font-bold py-5 rounded-2xl flex items-center justify-center gap-3 shadow-xl shadow-primary-500/20 transition-all text-sm uppercase tracking-widest"
+                            className="btn-primary w-full font-bold py-5 rounded-2xl flex items-center justify-center gap-3 text-sm uppercase tracking-widest"
                         >
                             <Zap size={20} fill="currentColor" />
                             Buy Now — ${(unitPrice * qty).toFixed(2)}
@@ -417,13 +418,13 @@ export function ProductDetailsPage({
                          <button
                             type="button"
                             onClick={handleContactSeller}
-                            className="flex items-center justify-center gap-2 py-4 rounded-2xl bg-slate-50 border border-slate-200 text-[10px] font-bold uppercase tracking-widest text-slate-600 hover:bg-white hover:text-slate-900 transition-all shadow-sm"
+                            className="btn-secondary flex items-center justify-center gap-2 py-4 rounded-2xl text-[10px] font-bold uppercase tracking-widest"
                          >
                             <MessageSquare size={16} /> Contact Seller
                          </button>
                          <button 
                             onClick={handleCopyLink}
-                            className="flex items-center justify-center gap-2 py-4 rounded-2xl bg-slate-50 border border-slate-200 text-[10px] font-bold uppercase tracking-widest text-slate-600 hover:bg-white hover:text-slate-900 transition-all shadow-sm"
+                            className="btn-secondary flex items-center justify-center gap-2 py-4 rounded-2xl text-[10px] font-bold uppercase tracking-widest"
                          >
                             {copied ? <Check size={16} className="text-green-500" /> : <Share2 size={16} />} 
                             {copied ? "Copied!" : "Share"}

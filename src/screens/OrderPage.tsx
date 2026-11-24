@@ -45,14 +45,26 @@ interface Order {
   credential_notes?: string | null;
   two_factor_secret?: string | null;
   recovery_email?: string | null;
+  delivery_data?: { units?: DeliveredUnit[]; confirmed_at?: string | null } | null;
+}
+
+/** One account unit the store delivered from the order-desk Accounts
+ *  Info form. The buyer sees the subset they need to use the account. */
+interface DeliveredUnit {
+  login_account?: string;
+  login_password?: string;
+  two_factor_code?: string;
+  cookies?: string;
+  bind_email?: string;
+  additional_info?: string;
 }
 
 const STATUS_TIMELINE = ["New Order", "PREPARING", "Delivering", "Completed"];
 
 const timelineLabel: Record<string, string> = {
-  "New Order": "Order Placed",
-  "PREPARING": "Preparing Delivery",
-  "Delivering": "Delivered",
+  "New Order": "New Order",
+  "PREPARING": "Preparing",
+  "Delivering": "Delivering",
   "Completed": "Completed",
 };
 
@@ -180,7 +192,8 @@ export function OrderPage() {
 
   const badge = paymentBadge(order);
   const stepIndex = STATUS_TIMELINE.indexOf(order.status);
-  const hasCredentials = !!order.credential_username;
+  const deliveredUnits: DeliveredUnit[] = Array.isArray(order.delivery_data?.units) ? order.delivery_data.units : [];
+  const hasCredentials = !!order.credential_username || deliveredUnits.length > 0;
   const isPaid = order.payment_status === "paid";
   const canConfirm = isPaid && order.escrow_state === "in_escrow" && (order.status === "Delivering" || order.status === "Completed");
   const canDispute = isPaid && ["PREPARING", "Delivering", "Completed"].includes(order.status);
@@ -209,8 +222,8 @@ export function OrderPage() {
   const humanizeKey = (k: string) => intakeLabels[k] || k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans pb-20">
-      <div className="bg-white border-b border-slate-200 px-4 py-4 sticky top-0 z-30 shadow-sm">
+    <div className="min-h-screen font-sans pb-20">
+      <div className="bg-white/85 backdrop-blur border-b border-slate-900/[0.07] px-4 py-4 sticky top-0 z-30 shadow-header">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link href="/dashboard" aria-label="Back to my orders" className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-slate-100 rounded-xl transition-colors">
@@ -229,8 +242,8 @@ export function OrderPage() {
 
       <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
         {/* Product Card */}
-        <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm flex items-center gap-5">
-          {order.products?.image && <img src={order.products.image} alt={order.products.title} className="w-16 h-16 rounded-2xl object-cover border border-slate-100 shrink-0 shadow-sm" />}
+        <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card flex items-center gap-5">
+          {order.products?.image && <img src={order.products.image} alt={order.products.title} className="w-16 h-16 rounded-2xl object-cover border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] shrink-0 shadow-card" />}
           <div className="flex-1">
             <h2 className="text-sm font-black text-slate-900 leading-tight mb-1">{order.products?.title || "Product"}</h2>
             <div className="flex items-center gap-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
@@ -253,7 +266,7 @@ export function OrderPage() {
 
         {/* Delivery ETA (video-gap #1) — the promise the buyer was sold */}
         {etaText && order.payment_status !== "paid" && !["Canceled", "Refunded"].includes(order.status) && (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm flex items-center gap-3">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card flex items-center gap-3">
             <Clock size={18} className="text-primary-600 shrink-0" />
             <p className="text-xs font-bold text-slate-600">{etaText}</p>
           </div>
@@ -290,7 +303,7 @@ export function OrderPage() {
               <button
                 disabled={busy === "pay_card"}
                 onClick={payByCard}
-                className="w-full py-3.5 bg-primary-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest hover:opacity-90 transition-all disabled:opacity-40 flex items-center justify-center gap-2"
+                className="btn-primary w-full py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2"
               >
                 {busy === "pay_card" ? <Loader2 size={14} className="animate-spin" /> : <CreditCard size={14} />} Pay ${Number(order.total_price).toFixed(2)} by Card
               </button>
@@ -327,7 +340,7 @@ export function OrderPage() {
 
         {/* Status Timeline */}
         {!["Canceled", "Refunded", "Disputed"].includes(order.status) && (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card">
             <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-6">Delivery Timeline</h3>
             <div className="space-y-0">
               {STATUS_TIMELINE.map((status, i) => {
@@ -348,7 +361,7 @@ export function OrderPage() {
                     <motion.div
                       animate={{ scale: isActive ? [1, 1.15, 1] : 1 }}
                       transition={{ repeat: isActive ? Infinity : 0, duration: 2 }}
-                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${isDone ? "bg-primary-600 border-primary-600 text-white shadow-lg shadow-primary-500/20" : "bg-slate-50 border-slate-200 text-slate-300"}`}
+                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${isDone ? "bg-gradient-to-br from-primary-500 to-teal-500 border-transparent text-white shadow-cta" : "bg-slate-50 border-slate-200 text-slate-300"}`}
                     >
                       {isDone ? <CheckCircle size={18} /> : <div className="w-2 h-2 rounded-full bg-slate-300" />}
                     </motion.div>
@@ -367,7 +380,7 @@ export function OrderPage() {
 
         {/* Service intake summary (fulfilment types) */}
         {intakeEntries.length > 0 && (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card">
             <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-4">Service Details You Provided</h3>
             <div className="space-y-2.5">
               {intakeEntries.map(([k, v]) => (
@@ -419,7 +432,7 @@ export function OrderPage() {
 
         {/* Delivery proofs (fulfilment types) */}
         {proofs.length > 0 && (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card">
             <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-4">Delivery Proofs</h3>
             <div className="space-y-3">
               {proofs.map((p) => (
@@ -442,8 +455,8 @@ export function OrderPage() {
 
         {/* Credential Vault */}
         {hasCredentials ? (
-          <div className="bg-white rounded-[2rem] border border-slate-200 shadow-sm overflow-hidden">
-            <div className="bg-primary-800 p-5 flex items-center justify-between">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] shadow-card overflow-hidden">
+            <div className="bg-gradient-to-r from-primary-800 via-primary-700 to-teal-700 p-5 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
                   {revealed ? <ShieldCheck size={20} className="text-white" /> : <Lock size={20} className="text-white" />}
@@ -466,31 +479,78 @@ export function OrderPage() {
             <AnimatePresence>
               {revealed ? (
                 <motion.div key="revealed" initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="p-6 space-y-4">
-                  {[
-                    { label: "Email / Username", value: order.credential_username as string, field: "Username" },
-                    ...(order.credential_password ? [{ label: "Password", value: order.credential_password, field: "Password" }] : []),
-                  ].map(cred => (
-                    <div key={cred.field} className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
-                      <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{cred.label}</p>
-                      <div className="flex items-center justify-between gap-3">
-                        <code className="text-sm font-mono font-bold text-slate-900 break-all">{cred.value}</code>
-                        <button
-                          onClick={() => copyToClipboard(cred.value, cred.field)}
-                          className="shrink-0 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-white rounded-xl transition-all text-slate-400 hover:text-primary-600 border border-slate-200"
-                        >
-                          {copiedField === cred.field ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {order.two_factor_secret && (
-                    <TotpVault secret={order.two_factor_secret} recoveryEmail={order.recovery_email} />
-                  )}
-                  {order.credential_notes && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
-                      <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mb-1">Notes</p>
-                      <p className="text-sm text-amber-800">{order.credential_notes}</p>
-                    </div>
+                  {deliveredUnits.length > 0 ? (
+                    <>
+                      {deliveredUnits.map((u, i) => {
+                        const rows: { label: string; value: string; field: string }[] = [];
+                        if (u.login_account) rows.push({ label: "Login Account", value: u.login_account, field: `Login ${i + 1}` });
+                        if (u.login_password) rows.push({ label: "Login Password", value: u.login_password, field: `Password ${i + 1}` });
+                        // Unit 1's 2FA secret also powers the live-code
+                        // vault below — don't print it twice.
+                        if (u.two_factor_code && !(i === 0 && order.two_factor_secret)) rows.push({ label: "2FA Code", value: u.two_factor_code, field: `2FA ${i + 1}` });
+                        if (u.cookies) rows.push({ label: "Cookies", value: u.cookies, field: `Cookies ${i + 1}` });
+                        if (u.bind_email) rows.push({ label: "Bind Email Address", value: u.bind_email, field: `Bind Email ${i + 1}` });
+                        return (
+                          <div key={i} className="space-y-3">
+                            {deliveredUnits.length > 1 && (
+                              <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest pt-2">Account {i + 1}</p>
+                            )}
+                            {rows.map((cred) => (
+                              <div key={cred.field} className="bg-slate-50/80 border border-slate-900/[0.06] rounded-2xl p-4">
+                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{cred.label}</p>
+                                <div className="flex items-center justify-between gap-3">
+                                  <code className="text-sm font-mono font-bold text-slate-900 break-all">{cred.value}</code>
+                                  <button
+                                    onClick={() => copyToClipboard(cred.value, cred.field)}
+                                    className="shrink-0 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-white rounded-xl transition-all text-slate-400 hover:text-primary-600 border border-slate-200"
+                                  >
+                                    {copiedField === cred.field ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                            {u.additional_info && (
+                              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                                <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mb-1">Additional Information</p>
+                                <p className="text-sm text-amber-800">{u.additional_info}</p>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {order.two_factor_secret && (
+                        <TotpVault secret={order.two_factor_secret} recoveryEmail={order.recovery_email} />
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {[
+                        { label: "Email / Username", value: order.credential_username as string, field: "Username" },
+                        ...(order.credential_password ? [{ label: "Password", value: order.credential_password, field: "Password" }] : []),
+                      ].map(cred => (
+                        <div key={cred.field} className="bg-slate-50/80 border border-slate-900/[0.06] rounded-2xl p-4">
+                          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{cred.label}</p>
+                          <div className="flex items-center justify-between gap-3">
+                            <code className="text-sm font-mono font-bold text-slate-900 break-all">{cred.value}</code>
+                            <button
+                              onClick={() => copyToClipboard(cred.value, cred.field)}
+                              className="shrink-0 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-white rounded-xl transition-all text-slate-400 hover:text-primary-600 border border-slate-200"
+                            >
+                              {copiedField === cred.field ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {order.two_factor_secret && (
+                        <TotpVault secret={order.two_factor_secret} recoveryEmail={order.recovery_email} />
+                      )}
+                      {order.credential_notes && (
+                        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                          <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mb-1">Notes</p>
+                          <p className="text-sm text-amber-800">{order.credential_notes}</p>
+                        </div>
+                      )}
+                    </>
                   )}
                 </motion.div>
               ) : (
@@ -505,7 +565,7 @@ export function OrderPage() {
             </AnimatePresence>
           </div>
         ) : isService && isPaid && order.status !== "Disputed" ? (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-8 text-center shadow-sm">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-8 text-center shadow-card">
             <div className="w-16 h-16 rounded-2xl bg-primary-50 border border-primary-100 flex items-center justify-center mx-auto mb-4">
               <Package size={28} className="text-primary-600" />
             </div>
@@ -517,7 +577,7 @@ export function OrderPage() {
             </p>
           </div>
         ) : isPaid && order.status !== "Disputed" ? (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-8 text-center shadow-sm">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-8 text-center shadow-card">
             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }} className="w-16 h-16 rounded-full border-4 border-slate-100 border-t-primary-600 mx-auto mb-4" />
             <h3 className="text-sm font-black text-slate-900 mb-1">Preparing Your Credentials</h3>
             <p className="text-[11px] text-slate-400 max-w-xs mx-auto">Payment confirmed. The store is preparing your delivery — credentials will appear in the vault above as soon as they are assigned.</p>
@@ -526,7 +586,7 @@ export function OrderPage() {
 
         {/* Buyer actions */}
         {(canConfirm || canDispute || canCancel) && (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm space-y-3">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card space-y-3">
             <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Order Actions</h3>
             <div className="flex flex-wrap gap-3">
               {canConfirm && (
@@ -601,7 +661,7 @@ export function OrderPage() {
 
         {/* Confirmation trail (P1 events) */}
         {Array.isArray((order as any).events) && (order as any).events.length > 0 && (
-          <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm">
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card">
             <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-4">Order History</h3>
             <div className="space-y-3">
               {(order as any).events.map((e: any) => (
@@ -716,7 +776,7 @@ function OrderReview({ order }: { order: any }) {
   );
 
   return (
-    <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm space-y-4">
+    <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card space-y-4">
       <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest">Rate this order</h3>
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold text-slate-500">Overall</span>

@@ -238,7 +238,7 @@ export function CheckoutPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
+    <div className="min-h-screen text-slate-900 font-sans">
       <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden>
         <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-primary-500/5 blur-[150px] rounded-full" />
         <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-blue-500/5 blur-[100px] rounded-full" />
@@ -246,7 +246,7 @@ export function CheckoutPage() {
 
       <div className="max-w-5xl mx-auto px-4 py-6 sm:py-10 relative z-10">
         <div className="flex items-center gap-4 mb-8 sm:mb-10">
-          <button onClick={() => router.back()} className="p-3 bg-white hover:bg-slate-50 rounded-2xl border border-slate-200 shadow-sm transition-all">
+          <button onClick={() => router.back()} className="btn-secondary p-3 rounded-2xl">
             <ArrowLeft size={20} className="text-slate-600" />
           </button>
           <div>
@@ -308,12 +308,12 @@ export function CheckoutPage() {
               className="grid grid-cols-1 lg:grid-cols-12 gap-8"
             >
               <div className="lg:col-span-7 space-y-6">
-                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-200 p-5 sm:p-8 shadow-sm">
+                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
                     <Package size={14} className="text-primary-600" /> Order Review
                   </h3>
                   <div className="flex gap-4 sm:gap-5">
-                    <img src={product.image} className="w-20 h-20 rounded-2xl object-cover border border-slate-100 shrink-0 shadow-sm" alt={product.title} />
+                    <img src={product.image} className="w-20 h-20 rounded-2xl object-cover border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] shrink-0 shadow-card" alt={product.title} />
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 leading-relaxed mb-2">{product.title}</h4>
                       <span className="inline-block text-[10px] font-black text-primary-600 bg-primary-50 border border-primary-100 px-2.5 py-1 rounded-lg">
@@ -332,7 +332,7 @@ export function CheckoutPage() {
                 </div>
 
                 {isService && (
-                  <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-200 p-5 sm:p-8 shadow-sm">
+                  <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-2 flex items-center gap-2">
                       <Package size={14} className="text-primary-600" /> Service Details
                     </h3>
@@ -354,7 +354,7 @@ export function CheckoutPage() {
                               <select
                                 value={intake[f.key] || ""}
                                 onChange={(e) => setIntake((s) => ({ ...s, [f.key]: e.target.value }))}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5 text-sm font-medium focus:outline-none focus:border-primary-500"
+                                className="field w-full rounded-2xl px-4 py-3.5 text-sm font-medium"
                               >
                                 <option value="">Select…</option>
                                 {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -363,7 +363,7 @@ export function CheckoutPage() {
                               <select
                                 value={intake[f.key] || ""}
                                 onChange={(e) => setIntake((s) => ({ ...s, [f.key]: e.target.value }))}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5 text-sm font-medium focus:outline-none focus:border-primary-500"
+                                className="field w-full rounded-2xl px-4 py-3.5 text-sm font-medium"
                               >
                                 <option value="">Select…</option>
                                 <option value="Yes">Yes</option>
@@ -374,14 +374,14 @@ export function CheckoutPage() {
                                 value={intake[f.key] || ""}
                                 onChange={(e) => setIntake((s) => ({ ...s, [f.key]: e.target.value }))}
                                 rows={3}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5 text-sm font-medium focus:outline-none focus:border-primary-500"
+                                className="field w-full rounded-2xl px-4 py-3.5 text-sm font-medium"
                               />
                             ) : (
                               <input
                                 type={f.type === "number" ? "number" : "text"}
                                 value={intake[f.key] || ""}
                                 onChange={(e) => setIntake((s) => ({ ...s, [f.key]: e.target.value }))}
-                                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5 text-sm font-medium focus:outline-none focus:border-primary-500"
+                                className="field w-full rounded-2xl px-4 py-3.5 text-sm font-medium"
                               />
                             )}
                           </div>
@@ -391,7 +391,7 @@ export function CheckoutPage() {
                   </div>
                 )}
 
-                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-200 p-5 sm:p-8 shadow-sm">
+                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-5 flex items-center gap-2">
                     <CheckCheck size={14} className="text-emerald-600" /> What You Get
                   </h3>
@@ -407,11 +407,11 @@ export function CheckoutPage() {
                   </div>
                 </div>
 
-                <div className="bg-blue-50 border border-blue-200 rounded-[2rem] p-6 flex gap-4">
-                  <ShieldCheck size={24} className="text-blue-600 shrink-0 mt-0.5" />
+                <div className="bg-primary-50/80 border border-primary-200/70 rounded-[2rem] p-6 flex gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <ShieldCheck size={24} className="text-primary-600 shrink-0 mt-0.5" />
                   <div>
-                    <h4 className="text-sm font-black text-blue-900 mb-1">Escrow Protection</h4>
-                    <p className="text-[11px] text-blue-700 leading-relaxed">
+                    <h4 className="text-sm font-black text-emerald-950 mb-1">Escrow Protection</h4>
+                    <p className="text-[11px] text-emerald-900/70 leading-relaxed">
                       Your payment is held in escrow until delivery. After delivery you have 48 hours to confirm receipt or open a dispute — disputes are resolved with a replacement or a refund to your store wallet.
                     </p>
                   </div>
@@ -419,7 +419,7 @@ export function CheckoutPage() {
               </div>
 
               <div className="lg:col-span-5">
-                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-200 p-5 sm:p-8 shadow-lg lg:sticky lg:top-24 space-y-6">
+                <div className="bg-[linear-gradient(180deg,#ffffff_0%,#fbfdfc_100%)] rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-panel lg:sticky lg:top-24 space-y-6 tabular-nums">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Price Breakdown</h3>
                   {storeClosed && (
                     <div className="bg-red-50 border border-red-100 rounded-2xl px-4 py-3 text-[12px] font-bold text-red-600">
@@ -450,7 +450,7 @@ export function CheckoutPage() {
                     <div className="pt-4 border-t border-slate-100 flex justify-between">
                       <span className="font-black text-slate-900 text-sm uppercase tracking-wide">Total</span>
                       <div className="text-right">
-                        <span className="text-2xl font-black text-primary-600">${total.toFixed(2)}</span>
+                        <span className="text-2xl font-black text-primary-600 tracking-tight tabular-nums">${total.toFixed(2)}</span>
                         <p className="text-[9px] text-slate-400 font-bold uppercase">USD</p>
                       </div>
                     </div>
@@ -468,9 +468,9 @@ export function CheckoutPage() {
                           value={couponInput}
                           onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                           placeholder="Coupon code"
-                          className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5 text-sm font-bold uppercase placeholder:normal-case placeholder:font-medium focus:outline-none focus:border-slate-400"
+                          className="field flex-1 min-w-0 rounded-2xl px-4 py-3.5 text-sm font-bold uppercase placeholder:normal-case placeholder:font-medium"
                         />
-                        <button onClick={applyCoupon} disabled={couponBusy || !couponInput.trim()} className="px-5 py-3.5 bg-slate-900 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest hover:bg-slate-800 transition-all disabled:opacity-40">
+                        <button onClick={applyCoupon} disabled={couponBusy || !couponInput.trim()} className="btn-primary px-5 py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest disabled:opacity-40">
                           {couponBusy ? "…" : "Apply"}
                         </button>
                       </div>
@@ -490,7 +490,7 @@ export function CheckoutPage() {
                       }
                       setStep(2);
                     }}
-                    className="w-full py-4 bg-primary-600 text-white text-xs font-black uppercase tracking-widest rounded-2xl shadow-xl hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-40 disabled:hover:scale-100"
+                    className="btn-primary w-full py-4 text-xs font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-2 disabled:opacity-40"
                   >
                     Continue to Payment <ChevronRight size={16} />
                   </button>
@@ -512,7 +512,7 @@ export function CheckoutPage() {
               className="grid grid-cols-1 lg:grid-cols-12 gap-8"
             >
               <div className="lg:col-span-7 space-y-6">
-                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-200 p-5 sm:p-8 shadow-sm">
+                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
                     <Mail size={14} className="text-primary-600" /> Delivery Email
                   </h3>
@@ -521,16 +521,16 @@ export function CheckoutPage() {
                     placeholder="Enter your email for delivery" autoComplete="email"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-6 py-4 text-sm font-medium focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all"
+                    className="field w-full rounded-2xl px-6 py-4 text-sm font-medium"
                   />
                   <p className="text-[9px] text-slate-400 font-bold mt-3 uppercase tracking-widest flex items-center gap-2">
                     <AlertCircle size={11} className="text-primary-600" /> Your credentials appear in the secure vault on your order page after your payment is confirmed.
                   </p>
                 </div>
 
-                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-200 p-5 sm:p-8 shadow-sm">
+                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
-                    <CreditCard size={14} className="text-blue-600" /> Payment Method
+                    <CreditCard size={14} className="text-primary-600" /> Payment Method
                   </h3>
                   <div className="grid grid-cols-2 gap-3">
                     {methods.map(m => (
@@ -538,7 +538,7 @@ export function CheckoutPage() {
                         key={m.id}
                         disabled={m.disabled}
                         onClick={() => setPaymentMethod(m.id)}
-                        className={`flex flex-col items-start gap-1 p-4 rounded-2xl border text-left transition-all ${m.disabled ? "bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed" : paymentMethod === m.id ? "bg-primary-50 border-primary-300 text-primary-700 ring-1 ring-primary-400/30 shadow-md" : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-white"}`}
+                        className={`flex flex-col items-start gap-1 p-4 rounded-2xl border text-left transition-all ${m.disabled ? "bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed" : paymentMethod === m.id ? "bg-primary-50 border-primary-300 text-primary-700 ring-1 ring-primary-400/30 shadow-md" : "bg-white border-slate-900/[0.08] shadow-card text-slate-500 hover:border-primary-400/60 hover:shadow-card-hover"}`}
                       >
                         <span className="flex items-center gap-3 text-xs font-bold uppercase tracking-widest">{m.icon} {m.label}</span>
                         {m.note && <span className="text-[9px] font-bold normal-case tracking-normal opacity-70">{m.note}</span>}
@@ -547,7 +547,7 @@ export function CheckoutPage() {
                   </div>
 
                   {paymentMethod === "wallet" && (
-                    <div className="mt-6 bg-slate-50 border border-slate-200 rounded-3xl p-6">
+                    <div className="mt-6 bg-slate-50/80 border border-slate-900/[0.07] rounded-3xl p-6">
                       {walletBalance === null ? (
                         <p className="text-xs font-bold text-slate-500">Sign in to pay with your store wallet.</p>
                       ) : walletSufficient ? (
@@ -563,7 +563,7 @@ export function CheckoutPage() {
                   )}
 
                   {paymentMethod === "stripe" && (
-                    <div className="mt-6 bg-slate-50 border border-slate-200 rounded-3xl p-6">
+                    <div className="mt-6 bg-slate-50/80 border border-slate-900/[0.07] rounded-3xl p-6">
                       <p className="text-xs font-bold text-slate-500 leading-relaxed">
                         {payConfig?.stripe.enabled
                           ? "You will be redirected to Stripe's secure checkout to pay by card."
@@ -575,16 +575,16 @@ export function CheckoutPage() {
               </div>
 
               <div className="lg:col-span-5">
-                <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-200 p-5 sm:p-8 shadow-lg lg:sticky lg:top-24 space-y-6">
+                <div className="bg-[linear-gradient(180deg,#ffffff_0%,#fbfdfc_100%)] rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-panel lg:sticky lg:top-24 space-y-6 tabular-nums">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Order Total</h3>
                   <div className="flex justify-between items-end">
                     <span className="text-sm font-black text-slate-900">Total</span>
-                    <span className="text-3xl font-black text-primary-600">${total.toFixed(2)}</span>
+                    <span className="text-3xl font-black text-primary-600 tracking-tight tabular-nums">${total.toFixed(2)}</span>
                   </div>
                   {/* Delivery promise on the payment step too — same
                       single source as the review step and the PDP, so
                       "Manual" never silently disappears before paying. */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5">
+                  <div className="bg-slate-50/80 border border-slate-900/[0.07] rounded-2xl px-4 py-3.5">
                     <span className={`inline-block text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${info.auto ? "text-emerald-600 bg-emerald-50 border-emerald-100" : "text-amber-600 bg-amber-50 border-amber-100"}`}>
                       {info.label}
                     </span>
@@ -598,7 +598,7 @@ export function CheckoutPage() {
                   <button
                     disabled={processing || outOfStock}
                     onClick={handlePlaceOrder}
-                    className="w-full py-5 bg-primary-600 text-white text-xs font-black uppercase tracking-widest rounded-2xl shadow-xl hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="btn-primary w-full py-5 text-xs font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-3 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {processing ? <><Loader2 size={18} className="animate-spin" /> Processing...</> : paymentMethod === "wallet" ? <><Wallet size={18} /> Pay from Wallet</> : <><CreditCard size={18} /> Continue to Stripe</>}
                   </button>
@@ -621,7 +621,7 @@ export function CheckoutPage() {
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                className="w-24 h-24 rounded-full bg-primary-600 flex items-center justify-center shadow-2xl mb-6"
+                className="w-24 h-24 rounded-full bg-gradient-to-br from-primary-400 to-teal-500 flex items-center justify-center shadow-cta mb-6"
               >
                 <CheckCircle size={48} className="text-white" />
               </motion.div>

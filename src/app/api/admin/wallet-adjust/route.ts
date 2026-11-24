@@ -89,6 +89,19 @@ export async function POST(req: Request) {
         },
       });
 
+      // The customer must see a store-side balance change in their bell,
+      // not just discover it on the wallet page later.
+      await tx.notification.create({
+        data: {
+          userId,
+          type: "payment",
+          title: direction === "credit" ? "Wallet topped up" : "Wallet adjusted",
+          message: direction === "credit"
+            ? `$${amount.toFixed(2)} was added to your wallet by the store. Reason: ${reason}`
+            : `$${amount.toFixed(2)} was deducted from your wallet by the store. Reason: ${reason}`,
+        },
+      });
+
       await tx.auditLog.create({
         data: {
           actorId: gate.user.id,

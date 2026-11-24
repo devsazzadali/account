@@ -3,7 +3,7 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  
+
   --color-primary-50: #e8f9f1;
   --color-primary-100: #ccefe0;
   --color-primary-200: #99dfc1;
@@ -15,33 +15,68 @@
   --color-primary-800: #0c4c2e;
   --color-primary-900: #062617;
   --color-primary-950: #03130b;
-  
+
   --color-dark-50: #0f172a;
   --color-dark-800: #f8fafc;
   --color-dark-900: #f1f5f9;
   --color-dark-950: #ffffff;
+
+  /* Premium elevation scale (aso_premium2). Layered, green-tinted
+     shadows: a tight contact shadow + a soft ambient bloom. Use
+     shadow-card on resting cards, shadow-card-hover on lift,
+     shadow-panel on large surfaces, shadow-popover on overlays. */
+  --shadow-card: 0 1px 2px rgba(13, 34, 24, 0.05), 0 10px 30px -14px rgba(13, 34, 24, 0.14);
+  --shadow-card-hover: 0 2px 4px rgba(13, 34, 24, 0.05), 0 28px 48px -18px rgba(10, 54, 33, 0.24);
+  --shadow-panel: 0 1px 3px rgba(13, 34, 24, 0.05), 0 20px 44px -18px rgba(13, 34, 24, 0.16);
+  --shadow-popover: 0 6px 12px -4px rgba(13, 34, 24, 0.08), 0 28px 56px -16px rgba(13, 34, 24, 0.26);
+  --shadow-header: 0 1px 2px rgba(13, 34, 24, 0.04), 0 10px 28px -18px rgba(13, 34, 24, 0.18);
+  --shadow-cta: 0 10px 24px -10px rgba(23, 153, 92, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-cta-hover: 0 16px 32px -10px rgba(23, 153, 92, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 body {
   font-family: var(--font-sans);
   color: #1e293b;
-  background-color: #f8fafc;
+  background-color: #f6f9f7;
+  /* Layered ambience: a soft mint bloom at the top of the page and a
+     whisper of teal at the right edge, over the base tint. Fixed so
+     long pages keep the same calm gradient from fold to footer. */
+  background-image:
+    radial-gradient(1100px 480px at 12% -8%, rgba(29, 191, 115, 0.07), transparent 60%),
+    radial-gradient(900px 520px at 105% 0%, rgba(20, 184, 166, 0.05), transparent 55%),
+    linear-gradient(180deg, #f8fbf9 0%, #f3f7f4 100%);
+  background-attachment: fixed;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(29, 191, 115, 0.22);
+  color: #0c4c2e;
+}
+
+/* One calm focus ring everywhere a component doesn't define its own.
+   :where() keeps specificity at zero so local focus styles win. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid rgba(29, 191, 115, 0.55);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 /* Glassmorphism - Light Mode */
 .glass {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(0, 0, 0, 0.05);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  border: 1px solid rgba(15, 23, 42, 0.06);
 }
 
 .glass-card {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.9) 0%, rgba(248, 250, 252, 0.95) 100%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 250, 252, 0.96) 100%);
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(0, 0, 0, 0.03);
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-card);
 }
 
 /* Animations */
@@ -65,6 +100,27 @@ body {
   animation: pulse-glow 2s infinite;
 }
 
+/* Shimmer skeleton: a light sweep over a soft tint block. */
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #e9f1ec 0%, #e2ebe5 100%);
+  isolation: isolate;
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.65) 50%, transparent 100%);
+  animation: shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 /* iOS Premium Design System */
 .ios-rounded {
   border-radius: 28px;
@@ -73,12 +129,12 @@ body {
 .ios-card {
   background: white;
   border-radius: 24px;
-  border: 1px solid rgba(0, 0, 0, 0.05);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.04);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-card);
 }
 
 .ios-glass {
-  background: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.78);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
 }
@@ -87,9 +143,9 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* Premium text gradient */
+/* Premium text gradient — mint into teal, the brand's own direction. */
 .text-gradient {
-  background: linear-gradient(135deg, #1dbf73 0%, #19a463 100%);
+  background: linear-gradient(120deg, #1dbf73 0%, #0ea47a 55%, #14b8a6 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -121,45 +177,45 @@ body {
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #e2e8f0;
+  background: #cfddd4;
   border-radius: 10px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #cbd5e1;
+  background: #9db8a8;
 }
 
 /* Dashboard design utilities (preview): class-scoped only — these apply
    solely where the admin/buyer dashboard components use them. */
 /* Shared premium surfaces (ERP glass-panel recipe, ASO green ink). */
 .panel {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: linear-gradient(180deg, #ffffff 0%, #fdfefd 100%);
+  border: 1px solid rgba(15, 23, 42, 0.07);
   border-radius: 1.5rem;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--shadow-card);
 }
 
 .panel-hover {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s, box-shadow 0.3s;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s, box-shadow 0.25s;
 }
 .panel-hover:hover {
   transform: translateY(-2px);
-  border-color: rgba(29, 191, 115, 0.4);
-  box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.16);
+  border-color: rgba(29, 191, 115, 0.38);
+  box-shadow: var(--shadow-card-hover);
 }
 
 /* Shared buttons. Padding/radius stay with the call site's utilities;
    these own the fill, ring, lift and disabled behaviour. */
 .btn-primary {
-  background: linear-gradient(135deg, #17995c 0%, #1dbf73 100%);
+  background: linear-gradient(135deg, #15824a 0%, #1dbf73 58%, #22c55e 130%);
   color: #ffffff;
-  box-shadow: 0 8px 20px -8px rgba(23, 153, 92, 0.55);
+  box-shadow: var(--shadow-cta);
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s, filter 0.2s, opacity 0.2s;
 }
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.05);
+  filter: brightness(1.04);
   transform: translateY(-1px);
-  box-shadow: 0 12px 26px -8px rgba(23, 153, 92, 0.6);
+  box-shadow: var(--shadow-cta-hover);
 }
 .btn-primary:active:not(:disabled) {
   transform: translateY(0) scale(0.99);
@@ -171,15 +227,16 @@ body {
 }
 
 .btn-secondary {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid rgba(15, 23, 42, 0.11);
   color: #1e293b;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 16px -12px rgba(15, 23, 42, 0.18);
   transition: border-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s;
 }
 .btn-secondary:hover:not(:disabled) {
   border-color: rgba(29, 191, 115, 0.5);
   color: #117345;
-  box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.25);
+  box-shadow: 0 8px 20px -10px rgba(15, 23, 42, 0.22);
 }
 .btn-secondary:active:not(:disabled) {
   transform: scale(0.99);
@@ -194,15 +251,29 @@ body {
 .field {
   background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.10);
-  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.045);
   transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
 }
 .field::placeholder {
   color: #94a3b8;
 }
-
+.field:hover:not(:focus):not(:disabled) {
+  border-color: rgba(15, 23, 42, 0.18);
+}
 .field:focus {
   border-color: rgba(29, 191, 115, 0.55);
   box-shadow: 0 0 0 4px rgba(29, 191, 115, 0.10);
   outline: none;
+}
+
+/* Motion discipline: honour reduced-motion for the ambient effects. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-glow,
+  .skeleton::after {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
 }

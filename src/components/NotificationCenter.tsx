@@ -7,11 +7,11 @@ import type { AppNotification } from "../lib/useRealtimeNotifications";
 import Link from "next/link";
 
 const iconMap = {
-  order:    { icon: ShoppingBag,   color: "text-blue-600",    bg: "bg-blue-50",    border: "border-blue-100" },
+  order:    { icon: ShoppingBag,   color: "text-teal-700",    bg: "bg-teal-50",    border: "border-teal-100" },
   payment:  { icon: CreditCard,    color: "text-emerald-600", bg: "bg-emerald-50", border: "border-emerald-100" },
   alert:    { icon: AlertTriangle, color: "text-amber-600",   bg: "bg-amber-50",   border: "border-amber-100" },
   delivery: { icon: Package,       color: "text-primary-600", bg: "bg-primary-50", border: "border-primary-100" },
-  support:  { icon: MessageSquare, color: "text-blue-600",    bg: "bg-blue-50",    border: "border-blue-100" },
+  support:  { icon: MessageSquare, color: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-100" },
 };
 
 interface Props {
@@ -55,7 +55,7 @@ export function NotificationCenter({ notifications, unreadCount, onMarkAllRead, 
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 400, damping: 30 }}
-              className="absolute right-0 top-full mt-3 w-96 bg-white rounded-3xl border border-slate-200 shadow-2xl z-50 overflow-hidden"
+              className="absolute right-0 top-full mt-3 w-96 bg-white rounded-3xl border border-slate-900/[0.07] shadow-popover z-50 overflow-hidden"
             >
               {/* Header */}
               <div className="flex items-center justify-between p-5 border-b border-slate-100">

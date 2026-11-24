@@ -433,7 +433,7 @@ export function UserMessages() {
   });
 
   return (
-    <div className="flex h-[calc(100vh-140px)] bg-white border border-[#e4e5e7] rounded-lg overflow-hidden font-sans">
+    <div className="flex h-[calc(100vh-140px)] bg-white border border-slate-900/[0.07] rounded-[1.5rem] shadow-card overflow-hidden font-sans">
 
       {/* ── Sidebar: Inbox List (Fiverr Style) ── */}
       <div className="hidden lg:flex w-[300px] flex-col border-r border-[#e4e5e7]">
@@ -444,7 +444,7 @@ export function UserMessages() {
                 <MoreHorizontal size={18} />
              </button>
              {inboxMenuOpen && (
-               <div className="absolute right-0 top-full mt-1 w-52 bg-white border border-[#e4e5e7] rounded-xl shadow-xl z-30 py-1.5 text-[13px] font-medium text-[#404145]">
+               <div className="absolute right-0 top-full mt-1 w-52 bg-white border border-slate-900/[0.07] rounded-xl shadow-popover z-30 py-1.5 text-[13px] font-medium text-[#404145]">
                  <button onClick={() => { fetchMessages(); setInboxMenuOpen(false); }} className="w-full px-4 py-2 flex items-center gap-2.5 hover:bg-[#f5f5f5] text-left">
                    <RefreshCw size={14} /> Refresh inbox
                  </button>
@@ -579,7 +579,7 @@ export function UserMessages() {
                   <MoreVertical size={18} />
                 </button>
                 {headerMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1 w-60 bg-white border border-[#e4e5e7] rounded-xl shadow-xl z-30 py-1.5 text-[13px] font-medium text-[#404145]">
+                  <div className="absolute right-0 top-full mt-1 w-60 bg-white border border-slate-900/[0.07] rounded-xl shadow-popover z-30 py-1.5 text-[13px] font-medium text-[#404145]">
                     <button onClick={() => { setThreadSearchOpen(true); setHeaderMenuOpen(false); }} className="w-full px-4 py-2 flex items-center gap-2.5 hover:bg-[#f5f5f5] text-left">
                       <Search size={14} /> Find in conversation
                     </button>
@@ -688,7 +688,7 @@ export function UserMessages() {
 
         {/* Input Area (Fiverr Style) */}
         <div className="p-4 border-t border-[#e4e5e7] bg-white">
-           <form onSubmit={handleSendMessage} className="border border-[#e4e5e7] rounded-md bg-white focus-within:border-[#1dbf73] transition-all relative">
+           <form onSubmit={handleSendMessage} className="border border-slate-900/[0.10] rounded-xl bg-white focus-within:border-primary-400 focus-within:shadow-[0_0_0_4px_rgba(29,191,115,0.10)] transition-all relative">
               <textarea
                  ref={textareaRef}
                  value={newMessage}
@@ -721,7 +721,7 @@ export function UserMessages() {
                         <Smile size={18} />
                       </button>
                       {emojiOpen && (
-                        <div className="absolute bottom-[calc(100%+10px)] left-0 w-[264px] bg-white border border-[#e4e5e7] rounded-2xl shadow-2xl z-30 p-2.5 grid grid-cols-8 gap-0.5">
+                        <div className="absolute bottom-[calc(100%+10px)] left-0 w-[264px] bg-white border border-slate-900/[0.07] rounded-2xl shadow-popover z-30 p-2.5 grid grid-cols-8 gap-0.5">
                           {EMOJIS.map((e) => (
                             <button key={e} type="button" onClick={() => insertEmoji(e)} className="text-[18px] leading-none p-1.5 hover:bg-[#f1fdf7] rounded-lg transition-all">
                               {e}
@@ -824,7 +824,7 @@ export function UserMessages() {
       {newTicketOpen && (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4">
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => !creatingTicket && setNewTicketOpen(false)} />
-          <div className="relative w-full max-w-lg bg-white rounded-[2rem] shadow-2xl overflow-hidden flex flex-col">
+          <div className="relative w-full max-w-lg bg-white rounded-[2rem] shadow-popover overflow-hidden flex flex-col">
             <div className="px-8 py-6 bg-[#1dbf73] text-white flex justify-between items-center">
               <h3 className="text-lg font-black tracking-tight">New support ticket</h3>
               <button onClick={() => !creatingTicket && setNewTicketOpen(false)} className="p-2 hover:bg-white/10 rounded-xl transition-colors" title="Cancel">

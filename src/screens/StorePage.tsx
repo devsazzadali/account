@@ -36,7 +36,7 @@ export function StorePage({
            <div className="flex flex-col md:flex-row gap-6">
                {/* Sidebar - Overlaps Banner on Desktop - Only visible on Home (All Categories) */}
                {selectedCategory === 'All' && !searchQuery && (
-                   <div className={`w-full md:w-[280px] shrink-0 relative z-30 ${cms.hero.enabled ? "md:-mt-20" : "md:mt-8"}`}>
+                   <div className={`order-2 md:order-none w-full md:w-[280px] shrink-0 relative z-30 ${cms.hero.enabled ? "md:-mt-20" : "md:mt-8"}`}>
                        <Sidebar
                          aboutEnabled={cms.sections.about.enabled}
                          aboutTitle={cms.sections.about.title}
@@ -44,8 +44,9 @@ export function StorePage({
                    </div>
                )}
                
-               {/* Main Content */}
-               <div className={`flex-1 min-w-0 pt-8`}>
+               {/* Main Content — leads on mobile (products first, the
+                   store profile follows); desktop order unchanged. */}
+               <div className={`order-1 md:order-none flex-1 min-w-0 pt-8`}>
                    <MainContent
                     selectedCategory={selectedCategory}
                     setSelectedCategory={setSelectedCategory}

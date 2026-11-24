@@ -17,7 +17,7 @@ export function Footer({
   };
 
   return (
-    <footer className="bg-white text-slate-900 pt-12 md:pt-20 pb-10 relative overflow-hidden border-t border-slate-200">
+    <footer className="bg-[linear-gradient(180deg,#ffffff_0%,#f4f8f5_100%)] text-slate-900 pt-12 md:pt-20 pb-10 relative overflow-hidden border-t border-slate-900/[0.07]">
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[1000px] h-[300px] bg-primary-600/5 blur-[120px] rounded-full pointer-events-none"></div>
 
       <div className="container mx-auto px-4 max-w-7xl relative z-10">
@@ -28,10 +28,10 @@ export function Footer({
                 <img
                   src={brand.logoUrl}
                   alt={brand.name}
-                  className="w-10 h-10 rounded-xl object-cover shadow-lg"
+                  className="w-10 h-10 rounded-xl object-cover shadow-card ring-1 ring-slate-900/[0.06]"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-xl bg-primary-600 flex items-center justify-center shadow-lg">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center shadow-cta">
                   <Zap className="w-6 h-6 text-white fill-current" />
                 </div>
               )}
@@ -70,7 +70,7 @@ export function Footer({
           </div>
           <div>
             <h3 className="font-display font-bold mb-6 text-slate-900 text-sm uppercase tracking-widest flex items-center gap-2">
-              <div className="w-1.5 h-1.5 bg-blue-600 rounded-full"></div>
+              <div className="w-1.5 h-1.5 bg-teal-500 rounded-full"></div>
               Support
             </h3>
             <ul className="space-y-4 text-slate-500 text-sm">

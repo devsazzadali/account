@@ -52,7 +52,19 @@ async function fetchSession(force = false): Promise<AuthSessionShape | null> {
 
 async function fetchSessionUncached(): Promise<AuthSessionShape | null> {
   try {
-    const res = await fetch("/api/auth/get-session", { credentials: "same-origin" });
+    // Bounded wait: this fetch backs EVERY getSession() consumer through
+    // one shared in-flight promise, so a connection that stalls without
+    // answering would otherwise wedge sign-in state, checkout and the
+    // admin shell behind it forever. 12s then treat as "no session"
+    // (the caller's normal signed-out path) instead of hanging.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 12_000);
+    let res: Response;
+    try {
+      res = await fetch("/api/auth/get-session", { credentials: "same-origin", signal: ctl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) {
       cachedSession = null;
       return null;

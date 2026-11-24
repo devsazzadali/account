@@ -51,9 +51,22 @@ export function Sidebar({
 
   if (!stats) {
     return (
-      <div className="w-full md:w-[280px] shrink-0 space-y-6 animate-pulse">
-        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-200 h-[400px] shadow-sm"></div>
-        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-200 h-[100px] shadow-sm"></div>
+      <div className="w-full md:w-[280px] shrink-0 space-y-6" aria-hidden>
+        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card space-y-5">
+          <div className="skeleton w-24 h-24 rounded-full mx-auto"></div>
+          <div className="skeleton h-5 w-3/4 rounded-lg mx-auto"></div>
+          <div className="skeleton h-11 w-full rounded-xl"></div>
+          <div className="space-y-3 pt-1">
+            <div className="skeleton h-4 w-full rounded-md"></div>
+            <div className="skeleton h-4 w-5/6 rounded-md"></div>
+            <div className="skeleton h-4 w-4/6 rounded-md"></div>
+          </div>
+        </div>
+        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card space-y-3">
+          <div className="skeleton h-4 w-1/2 rounded-md"></div>
+          <div className="skeleton h-4 w-full rounded-md"></div>
+          <div className="skeleton h-4 w-2/3 rounded-md"></div>
+        </div>
       </div>
     );
   }
@@ -61,10 +74,10 @@ export function Sidebar({
   return (
     <div className="space-y-6 w-full md:w-[280px] shrink-0">
       {/* Store Profile Card */}
-      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-200 relative overflow-hidden group shadow-sm">
-        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary-500 to-blue-500 opacity-50 group-hover:opacity-100 transition-opacity duration-500"></div>
+      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] relative overflow-hidden group shadow-card">
+        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary-500 via-emerald-400 to-teal-400 opacity-70 group-hover:opacity-100 transition-opacity duration-500"></div>
         <div className="flex flex-col items-center mb-6">
-          <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-primary-100 mb-3 relative group-hover:border-primary-300 transition-colors duration-300 shadow-xl shadow-primary-500/10">
+          <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-primary-100 mb-3 relative group-hover:border-primary-300 transition-colors duration-300 shadow-card ring-4 ring-primary-50">
             {stats.store_logo_url ? (
               <img src={stats.store_logo_url} alt={stats.store_name} className="w-full h-full object-cover" />
             ) : (
@@ -86,7 +99,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={handleContactStore}
-          className="w-full bg-primary-600 hover:bg-primary-500 text-white font-medium py-3 min-h-[44px] rounded-xl flex items-center justify-center gap-2 mb-6 transition-all duration-300 shadow-lg shadow-primary-500/20 hover:shadow-primary-500/40 transform hover:-translate-y-0.5"
+          className="btn-primary w-full font-medium py-3 min-h-[44px] rounded-xl flex items-center justify-center gap-2 mb-6"
         >
           <MessageCircle className="w-4 h-4" />
           Contact Store
@@ -135,7 +148,7 @@ export function Sidebar({
 
       {/* Description Card — the "About the store" homepage block (CMS) */}
       {aboutEnabled && (
-        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-200 shadow-sm">
+        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card">
           <h3 className="font-display font-semibold text-slate-900 mb-4 border-b border-slate-100 pb-3 flex items-center gap-2">
             {aboutTitle}
           </h3>
@@ -146,7 +159,7 @@ export function Sidebar({
       )}
 
       {/* Buyer protection card */}
-      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-200 shadow-sm">
+      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card">
         <h3 className="font-display font-semibold text-slate-900 mb-4 border-b border-slate-100 pb-3 flex items-center gap-2">
           Buyer Protection
         </h3>

@@ -168,6 +168,12 @@ model Order {
   // answers here ({ fieldKey: value }); deliveredQuantity tracks partial
   // delivery (units the buyer has actually received, 0..quantity).
   intakeData         Json?       @map("intake_data")
+  // Manual-delivery workspace (Z2U-style Accounts Info): the per-unit
+  // account records the seller submits from the order page, stored as
+  // { units: [...], confirmed_at }. The FIRST unit is always mirrored
+  // into the credential_* fields above, so the buyer vault and every
+  // existing reader keep working unchanged.
+  deliveryData       Json?       @map("delivery_data")
   deliveredQuantity  Int         @default(0) @map("delivered_quantity")
   couponCode         String?     @map("coupon_code")
   discountAmount     Decimal     @default(0) @map("discount_amount") @db.Decimal(10, 2)

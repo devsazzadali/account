@@ -5,6 +5,7 @@
 //      Approval is transactional: order → paid + auto-delivery attempted;
 //      top-up → wallet credited with a ledger row.
 
+import { after } from "next/server";
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { serializeRows, serializeRow } from "@/src/lib/serialize";
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   try {
     const updated = await reviewPaymentRequest(String(body.id || ""), !!body.approve, body.note);
-    void flushEmailOutbox();
+    after(() => flushEmailOutbox());
     return Response.json({ ok: true, payment_request: serializeRow(updated as unknown as Record<string, unknown>) });
   } catch (err) {
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });

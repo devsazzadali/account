@@ -217,6 +217,11 @@ type Policy = "public" | "user" | "staff" | "strict" | "deny";
 
 function policyFor(table: string, method: string, ctx: Ctx): Policy {
   const t = table;
+  // Support messaging sits outside the manager scope entirely (owner
+  // spec: managers are order-management only). Without this, a manager
+  // fell through to the "user" policy and could open a thread in the
+  // support inbox under their own name.
+  if (t === "messages" && ctx.isManager) return "deny";
   if (method === "GET") {
     if (["products", "categories", "reviews"].includes(t)) return "public";
     if (["inventory", "user_risk_profiles", "audit_logs", "coupons", "email_outbox", "announcements"].includes(t)) return "strict";
@@ -457,11 +462,18 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
             const uname = it.username as string | undefined;
             if (!replyText || !uname) continue;
             try {
-              const owner = await prisma.profile.findUnique({ where: { username: uname }, select: { id: true } });
-              if (owner) {
+              // Prefer the stable owner id resolved/stamped above — the
+              // username lookup alone silently dropped the notification
+              // whenever the reply was addressed under a previous name.
+              let ownerId = (it.userId as string | undefined) || null;
+              if (!ownerId) {
+                const owner = await prisma.profile.findUnique({ where: { username: uname }, select: { id: true } });
+                ownerId = owner?.id ?? null;
+              }
+              if (ownerId) {
                 await prisma.notification.create({
                   data: {
-                    userId: owner.id,
+                    userId: ownerId,
                     title: "Support replied to you",
                     message: replyText.length > 140 ? `${replyText.slice(0, 140)}…` : replyText,
                     type: "support",
@@ -470,6 +482,30 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
               }
             } catch { /* notification is best-effort */ }
           }
+        } else {
+          // A customer message must reach the store the same way: one
+          // in-app notification per message for every FULL admin.
+          // Moderators are excluded on purpose — messaging sits outside
+          // the manager (order-management-only) scope, so support
+          // activity must not surface on a manager's bell.
+          // Best-effort: a notification failure never fails the send.
+          try {
+            const admins = await prisma.profile.findMany({ where: { role: "admin" }, select: { id: true } });
+            if (admins.length) {
+              for (const it of items) {
+                const raw = typeof it.message === "string" ? it.message.trim() : "";
+                if (!raw || raw === "[ADMIN_INITIATED]") continue;
+                const plain = raw.replace(/\[\[attach:[^\]]*\]\]/g, "").trim() || "Sent an attachment";
+                const uname = (it.username as string | undefined) || "A customer";
+                const excerpt = `${uname}: ${plain.length > 120 ? `${plain.slice(0, 120)}…` : plain}`;
+                for (const a of admins) {
+                  await prisma.notification.create({
+                    data: { userId: a.id, title: "New support message", message: excerpt, type: "support" },
+                  });
+                }
+              }
+            }
+          } catch { /* notification is best-effort */ }
         }
       }
       // Derived stock (P2): new inventory changes the sellable count.

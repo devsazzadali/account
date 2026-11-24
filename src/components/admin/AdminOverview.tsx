@@ -120,14 +120,16 @@ export function AdminOverview({ setActiveTab }: AdminOverviewProps) {
   }, [fetchStats]);
 
   return (
-    <div className="bg-[#F8FAFC] min-h-screen font-sans pb-20">
+    <div className="min-h-screen font-sans pb-20">
       {/* Account banner — mirrors the reference desk's overview band:
           identity left, headline revenue + action center, bordered
           performance box right. Single-vendor: this is the owner's own
           store, so the figures are the store's own totals. */}
       <div className="px-4 sm:px-6 lg:px-10 pt-6 lg:pt-8">
-        <div className="max-w-[1400px] mx-auto rounded-[1.5rem] bg-gradient-to-br from-primary-800 via-primary-700 to-primary-600 text-white relative overflow-hidden shadow-[0_24px_48px_-24px_rgba(17,115,69,0.55)]">
+        <div className="max-w-[1400px] mx-auto rounded-[1.5rem] bg-gradient-to-br from-[#052e1b] via-primary-800 to-primary-600 text-white relative overflow-hidden shadow-panel">
           <div className="absolute top-0 right-0 w-[420px] h-full bg-white/[0.07] blur-[100px] -mr-32 pointer-events-none" />
+          <div className="absolute -bottom-32 left-1/4 w-[380px] h-64 bg-teal-400/[0.13] blur-[100px] pointer-events-none" />
+          <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent pointer-events-none" />
           <div className="relative z-10 flex flex-col xl:flex-row items-stretch xl:items-center gap-8 p-6 sm:p-8 lg:p-10">
             {/* Identity */}
             <div className="flex items-center gap-5 min-w-0">
@@ -163,7 +165,7 @@ export function AdminOverview({ setActiveTab }: AdminOverviewProps) {
             {/* Revenue + actions */}
             <div className="flex flex-col items-start xl:items-center gap-1 xl:flex-1">
               <span className="text-white/70 text-[10px] font-semibold uppercase tracking-[0.28em]">Total Paid Revenue</span>
-              <div className="text-4xl sm:text-5xl font-bold tracking-tight flex items-start">
+              <div className="text-4xl sm:text-5xl font-display font-bold tracking-tight tabular-nums flex items-start">
                 <span className="text-lg mt-1.5 mr-1 text-white/70">$</span>
                 {loading ? "---" : stats.revenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
@@ -184,7 +186,7 @@ export function AdminOverview({ setActiveTab }: AdminOverviewProps) {
             </div>
 
             {/* Performance box */}
-            <div className="border border-white/25 bg-white/[0.06] rounded-2xl px-6 py-5 xl:w-[300px] shrink-0">
+            <div className="border border-white/25 bg-white/[0.08] backdrop-blur rounded-2xl px-6 py-5 xl:w-[300px] shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]">
               <div className="text-xl font-bold leading-snug">
                 {stats.successRate}% success rate
               </div>
@@ -454,7 +456,7 @@ function ModuleCard({ icon, title, links, setActiveTab }: any) {
   return (
     <div className="panel panel-hover p-5">
       <div className="flex items-center gap-3 pb-3 mb-2 border-b border-slate-100">
-        <div className="w-9 h-9 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center">
+        <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-primary-500 to-teal-500 text-white shadow-cta flex items-center justify-center">
           {icon}
         </div>
         <h3 className="text-sm font-semibold text-slate-900 tracking-tight">{title}</h3>

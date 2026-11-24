@@ -337,7 +337,7 @@ export function AdminOrders({ setActiveTab }: { setActiveTab?: (tab: string) => 
 
         {/* Status tabs with counts — same position as the reference
             desk: directly under the filter panel, above the table. */}
-        <div className="flex items-center gap-6 sm:gap-8 overflow-x-auto no-scrollbar border-b border-slate-200">
+        <div className="flex items-center gap-6 sm:gap-8 overflow-x-auto no-scrollbar border-b border-slate-900/[0.08]">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -361,8 +361,8 @@ export function AdminOrders({ setActiveTab }: { setActiveTab?: (tab: string) => 
                 onClick={() => setSubStatus(subStatus === s ? null : s)}
                 className={`px-4 py-2 border rounded-full text-[13px] font-semibold transition-colors ${
                   subStatus === s
-                    ? "border-primary-600 text-primary-700 bg-primary-50"
-                    : "border-slate-300 text-slate-500 bg-white hover:text-slate-900 hover:border-slate-400"
+                    ? "border-primary-500 text-primary-700 bg-gradient-to-r from-primary-50 to-teal-50/70 shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
+                    : "border-slate-900/[0.12] text-slate-500 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:text-slate-900 hover:border-primary-300"
                 }`}
               >
                 {s === "PREPARING" ? "Preparing" : s}
@@ -377,7 +377,7 @@ export function AdminOrders({ setActiveTab }: { setActiveTab?: (tab: string) => 
 
         {/* Orders Table Section */}
         <div className="panel overflow-hidden">
-            <div className="hidden md:grid px-6 py-3.5 border-b border-slate-100 grid-cols-12 gap-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50/70">
+            <div className="hidden md:grid px-6 py-3.5 border-b border-slate-900/[0.06] grid-cols-12 gap-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-gradient-to-b from-slate-50 to-slate-50/40">
               <div className="col-span-4">Product</div>
               <div className="col-span-2">Unit Price</div>
               <div className="col-span-1 text-center">Type</div>
@@ -393,7 +393,7 @@ export function AdminOrders({ setActiveTab }: { setActiveTab?: (tab: string) => 
                 </div>
               ) : filteredOrders.length === 0 ? (
                 <div className="p-16 sm:p-24 text-center flex flex-col items-center justify-center">
-                   <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mb-6 text-slate-300">
+                   <div className="w-16 h-16 bg-primary-50 ring-1 ring-primary-100 rounded-2xl flex items-center justify-center mb-6 text-primary-300">
                       <ShoppingBag size={32} />
                    </div>
                    <h3 className="text-lg font-semibold text-slate-900 tracking-tight mb-2">No orders found</h3>
@@ -428,11 +428,11 @@ function OrderRow({ order, onDetail }: { order: any, onDetail: () => void, key?:
     !['Completed', 'Canceled', 'Refunded'].includes(order.status);
 
   return (
-    <div onClick={onDetail} className="group hover:bg-slate-50/50 transition-all duration-300 cursor-pointer">
+    <div onClick={onDetail} className="group hover:bg-primary-50/[0.35] transition-colors duration-200 cursor-pointer">
       <div className="px-4 sm:px-6 py-5 flex flex-col gap-3 md:grid md:grid-cols-12 md:gap-4 md:items-center">
         {/* Product (col-span-4) */}
         <div className="md:col-span-4 flex items-center gap-4 min-w-0">
-          <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 shadow-sm relative">
+          <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] overflow-hidden shrink-0 shadow-card relative">
             <img src={order.product_image || "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80&w=200&auto=format&fit=crop"} alt="" className="w-full h-full object-cover" />
           </div>
           <div className="min-w-0">

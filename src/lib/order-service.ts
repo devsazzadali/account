@@ -100,6 +100,12 @@ async function maybeQueueLowStock(tx: Tx, productId: string | null | undefined, 
   });
   if (product && product.useInventoryStock && product.fulfilmentType !== "service") {
     await queueAdminLowStock(tx, product, availableAfter);
+    await notifyAdmins(
+      tx,
+      availableAfter <= 0 ? "Out of stock" : "Low stock",
+      `${product.title} — ${Math.max(0, availableAfter)} deliverable unit(s) left.`,
+      "alert",
+    );
   }
 }
 
@@ -767,6 +773,314 @@ export async function deliverManually(orderId: string, creds: { username: string
   });
 }
 
+// ─── Seller order-desk flow (Z2U parity): Start Trading → Accounts Info
+// ─── unit submits → Confirm Delivered ─────────────────────────────────
+// The desk flow the admin runs from Order Details. It is NOT a parallel
+// state machine: Start Trading is the seller accepting a New Order
+// (status → PREPARING, the same status payment verification lands on);
+// each Accounts Info Submit delivers ONE unit through the same
+// bookkeeping deliverManually uses (credential mirror, sold counter,
+// inventory consumption, deliveredQuantity, status → Delivering on the
+// first unit, escrow/confirm window untouched); Confirm Delivered is
+// the seller's sign-off once every unit is in.
+
+export interface DeliveryUnit {
+  login_account: string;
+  login_password: string;
+  two_factor_code: string;
+  cookies: string;
+  secondary_password?: string;
+  reg_first_name?: string;
+  reg_last_name?: string;
+  reg_country?: string;
+  reg_dob?: string;
+  bind_email?: string;
+  bind_mailbox_password?: string;
+  bind_security_1?: string;
+  bind_security_2?: string;
+  bind_security_3?: string;
+  secret_answer_1?: string;
+  secret_answer_2?: string;
+  secret_answer_3?: string;
+  additional_info?: string;
+}
+
+const DELIVERY_UNIT_KEYS: (keyof DeliveryUnit)[] = [
+  "login_account", "login_password", "two_factor_code", "cookies",
+  "secondary_password", "reg_first_name", "reg_last_name", "reg_country",
+  "reg_dob", "bind_email", "bind_mailbox_password", "bind_security_1",
+  "bind_security_2", "bind_security_3", "secret_answer_1", "secret_answer_2",
+  "secret_answer_3", "additional_info",
+];
+
+/** The four fields Z2U marks required on its Accounts Info form. */
+const DELIVERY_UNIT_REQUIRED: (keyof DeliveryUnit)[] = [
+  "login_account", "login_password", "two_factor_code", "cookies",
+];
+
+const DELIVERY_UNIT_LABELS: Record<keyof DeliveryUnit, string> = {
+  login_account: "Login Account",
+  login_password: "Login Password",
+  two_factor_code: "2FA Code",
+  cookies: "cookies",
+  secondary_password: "Secondary Password (Security Answer)",
+  reg_first_name: "Account registration information (First Name)",
+  reg_last_name: "Account registration information (Last Name)",
+  reg_country: "Account registration information (Country)",
+  reg_dob: "Account registration information (date of birth)",
+  bind_email: "Bind Email Address",
+  bind_mailbox_password: "Bind Mailbox Password",
+  bind_security_1: "Bind mailbox security issue 1",
+  bind_security_2: "Bind mailbox security issue 2",
+  bind_security_3: "Bind mailbox security issue 3",
+  secret_answer_1: "Secret Answer 1",
+  secret_answer_2: "Secret Answer 2",
+  secret_answer_3: "Secret Answer 3",
+  additional_info: "Additional information",
+};
+
+interface DeliveryData {
+  units: DeliveryUnit[];
+  confirmed_at: string | null;
+}
+
+function parseDeliveryData(raw: unknown): DeliveryData {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { units: [], confirmed_at: null };
+  const o = raw as Record<string, unknown>;
+  const units = Array.isArray(o.units)
+    ? (o.units.filter((u) => !!u && typeof u === "object") as DeliveryUnit[])
+    : [];
+  return { units, confirmed_at: typeof o.confirmed_at === "string" ? o.confirmed_at : null };
+}
+
+function normaliseDeliveryUnit(raw: unknown, position: number): DeliveryUnit {
+  const input = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const unit = {} as DeliveryUnit;
+  for (const key of DELIVERY_UNIT_KEYS) {
+    const v = input[key];
+    const value = v === null || v === undefined ? "" : String(v).trim();
+    if (value) unit[key] = value;
+  }
+  const missing = DELIVERY_UNIT_REQUIRED.filter((k) => !unit[k]);
+  if (missing.length > 0) {
+    throw new ServiceError(
+      `Account ${position}: please fill the required fields — ${missing.map((k) => DELIVERY_UNIT_LABELS[k]).join(", ")}`,
+      422,
+    );
+  }
+  return unit;
+}
+
+/** Money gate for delivery, unchanged: the order must be paid — or cost
+ *  nothing at all (a $0 order has nothing to hold in escrow). */
+function orderSettled(order: { paymentStatus: string; totalPrice: Prisma.Decimal }) {
+  return order.paymentStatus === "paid" || dec(order.totalPrice).eq(0);
+}
+
+/** START TRADING: the seller accepts a New Order and starts work.
+ *  Status → PREPARING (the canonical preparing status — the same one
+ *  payment verification lands on). Allowed before payment: acceptance
+ *  moves no money and unlocks nothing — delivery itself stays behind
+ *  the paid-or-$0 gate in submitDeliveryUnits. */
+export async function startTrading(orderId: string) {
+  return withTx(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new ServiceError("Order not found", 404);
+    if (order.status !== "New Order") {
+      throw new ServiceError(`Trading can only be started on a new order — this order is ${order.status}`, 409);
+    }
+    const updated = await tx.order.update({ where: { id: orderId }, data: { status: "PREPARING" } });
+    await logOrderEvent(tx, orderId, "admin", "trading_started");
+    if (orderSettled(order)) await queueProcessingStarted(tx, updated);
+    if (order.userId) {
+      await notify(tx, order.userId, "Order preparing", `The store has started preparing your order ${orderCode(order.id)}.`, "order");
+    }
+    return updated;
+  });
+}
+
+/** Submit one or more Accounts Info units (the form's Submit and the
+ *  bulk CSV upload share this path). Each unit is delivered to the
+ *  buyer immediately — ASO's partial-delivery semantics: the first
+ *  unit flips the order to Delivering and starts the buyer's 48h
+ *  confirm window, exactly like an inventory auto-delivery. */
+export async function submitDeliveryUnits(orderId: string, rawUnits: unknown) {
+  if (!Array.isArray(rawUnits) || rawUnits.length === 0) {
+    throw new ServiceError("No account information was submitted", 422);
+  }
+  if (rawUnits.length > 100) throw new ServiceError("At most 100 accounts can be submitted at once", 422);
+  return withTx(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new ServiceError("Order not found", 404);
+    if (!orderSettled(order)) {
+      throw new ServiceError("Order is not paid yet — delivery unlocks once the buyer's payment is verified", 409);
+    }
+    if (!["PREPARING", "Delivering", "Disputed"].includes(order.status)) {
+      throw new ServiceError(`Accounts can only be submitted on an order being prepared or delivered — this order is ${order.status}. Start trading first.`, 409);
+    }
+    const productType = order.productId
+      ? (await tx.product.findUnique({ where: { id: order.productId }, select: { fulfilmentType: true } }))?.fulfilmentType
+      : null;
+    if (productType === "service") {
+      throw new ServiceError("This is a service order — complete it with a completion proof instead of account info", 409);
+    }
+    const remaining = order.quantity - order.deliveredQuantity;
+    if (remaining <= 0) throw new ServiceError("This order is already fully delivered", 409);
+    if (rawUnits.length > remaining) {
+      throw new ServiceError(`This order needs ${remaining} more account(s) — ${rawUnits.length} were submitted`, 422);
+    }
+    const units = rawUnits.map((u, i) => normaliseDeliveryUnit(u, order.deliveredQuantity + i + 1));
+
+    const data = parseDeliveryData(order.deliveryData);
+    data.units.push(...units);
+
+    // Mirror into the credential_* fields the buyer vault already reads:
+    // the first unit ever delivered carries the identity fields; every
+    // unit also lands in the notes in the established "Account N:"
+    // format (extended fields spelled out for the first unit).
+    const mirrorIdentity = !order.credentialUsername;
+    const notesParts: string[] = [];
+    units.forEach((u, i) => {
+      const n = order.deliveredQuantity + i + 1;
+      if (i === 0 && mirrorIdentity) {
+        if (u.cookies) notesParts.push(`Cookies: ${u.cookies}`);
+        if (u.secondary_password) notesParts.push(`Secondary password (security answer): ${u.secondary_password}`);
+        const reg = [u.reg_first_name, u.reg_last_name].filter(Boolean).join(" ");
+        if (reg || u.reg_country || u.reg_dob) {
+          notesParts.push(`Registration: ${[reg, u.reg_country, u.reg_dob ? `DOB ${u.reg_dob}` : ""].filter(Boolean).join(" · ")}`);
+        }
+        if (u.bind_email) notesParts.push(`Bind email: ${u.bind_email}`);
+        if (u.bind_mailbox_password) notesParts.push(`Bind mailbox password: ${u.bind_mailbox_password}`);
+        for (const nq of [1, 2, 3] as const) {
+          const q = u[`bind_security_${nq}`];
+          const a = u[`secret_answer_${nq}`];
+          if (q || a) notesParts.push(`Mailbox security ${nq}: ${q || "—"} / ${a || "—"}`);
+        }
+        if (u.additional_info) notesParts.push(u.additional_info);
+      } else {
+        notesParts.push(
+          `Account ${n}: ${u.login_account} / ${u.login_password}` +
+            (u.two_factor_code ? ` (2FA: ${u.two_factor_code})` : "") +
+            (u.bind_email ? ` (recovery: ${u.bind_email})` : "") +
+            (u.additional_info ? ` — ${u.additional_info}` : ""),
+        );
+      }
+    });
+    const allNotes = [order.credentialNotes, ...notesParts].filter(Boolean).join("\n");
+    const newDelivered = order.deliveredQuantity + units.length;
+    const fullyDelivered = newDelivered >= order.quantity;
+    const first = mirrorIdentity ? units[0] : null;
+
+    const updated = await tx.order.update({
+      where: { id: orderId },
+      data: {
+        deliveryData: data as unknown as Prisma.InputJsonValue,
+        ...(first
+          ? {
+              credentialUsername: first.login_account,
+              credentialPassword: first.login_password,
+              twoFactorSecret: first.two_factor_code || null,
+              recoveryEmail: first.bind_email || null,
+            }
+          : {}),
+        credentialNotes: allNotes || null,
+        deliveredQuantity: newDelivered,
+        ...(order.deliveredQuantity === 0 ? { status: "Delivering", deliveredAt: new Date() } : {}),
+      },
+    });
+
+    if (order.productId) {
+      await tx.product.update({ where: { id: order.productId }, data: { sold: { increment: units.length } } });
+      // Inventory-derived products: a manual delivery consumes real
+      // units so the derived stock can never oversell what was handed
+      // over (same rule as deliverManually).
+      const product = await tx.product.findUnique({ where: { id: order.productId }, select: { useInventoryStock: true } });
+      if (product?.useInventoryStock) {
+        const availableBefore = await tx.inventory.count({ where: { productId: order.productId, status: "available" } });
+        const spare = await tx.inventory.findMany({
+          where: { productId: order.productId, status: "available" },
+          orderBy: { createdAt: "asc" },
+          take: units.length,
+        });
+        for (const item of spare) {
+          await tx.inventory.update({ where: { id: item.id }, data: { status: "used", orderId: order.id, assignedAt: new Date() } });
+        }
+        await syncDerivedStock(tx, order.productId);
+        await maybeQueueLowStock(tx, order.productId, availableBefore, availableBefore - spare.length);
+      }
+    }
+
+    await logOrderEvent(
+      tx,
+      orderId,
+      "admin",
+      "delivered",
+      fullyDelivered
+        ? `Delivered all ${order.quantity} unit(s) — account info submitted by the store`
+        : `Partial delivery: ${newDelivered} of ${order.quantity} unit(s) — account info submitted by the store`,
+    );
+    if (fullyDelivered) await queueDelivered(tx, updated);
+    else await queueDelivered(tx, updated, { partial: true, deliveredQuantity: newDelivered });
+    if (order.userId) {
+      await notify(
+        tx,
+        order.userId,
+        fullyDelivered ? "Order delivered" : "Units delivered",
+        fullyDelivered
+          ? "Your account information is ready in the order vault."
+          : `${newDelivered} of ${order.quantity} unit(s) are now delivered — see your order vault.`,
+        "delivery",
+      );
+    }
+    return updated;
+  });
+}
+
+/** CONFIRM DELIVERED: the seller's sign-off once every unit has been
+ *  submitted. Records the confirmation on the order + timeline; the
+ *  order itself stays in Delivering until the buyer confirms receipt,
+ *  an admin completes it, or the 48h escrow hold lapses — unchanged. */
+export async function confirmDelivery(orderId: string) {
+  return withTx(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new ServiceError("Order not found", 404);
+    if (order.deliveredQuantity < order.quantity) {
+      throw new ServiceError(`Only ${order.deliveredQuantity} of ${order.quantity} unit(s) submitted — submit every account before confirming delivery`, 409);
+    }
+    if (!["PREPARING", "Delivering"].includes(order.status)) {
+      throw new ServiceError(`Cannot confirm delivery on a ${order.status.toLowerCase()} order`, 409);
+    }
+    const data = parseDeliveryData(order.deliveryData);
+    if (data.confirmed_at) throw new ServiceError("Delivery was already confirmed", 409);
+    data.confirmed_at = new Date().toISOString();
+    const updated = await tx.order.update({
+      where: { id: orderId },
+      data: { deliveryData: data as unknown as Prisma.InputJsonValue },
+    });
+    await logOrderEvent(tx, orderId, "admin", "delivery_confirmed", `Seller confirmed delivery — all ${order.quantity} unit(s) delivered`);
+    return updated;
+  });
+}
+
+/** RESEND ORDER: re-send the delivered account information to the
+ *  buyer through the existing delivered-email + notification path. */
+export async function resendDelivery(orderId: string) {
+  return withTx(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new ServiceError("Order not found", 404);
+    if (order.deliveredQuantity <= 0) throw new ServiceError("Nothing has been delivered on this order yet", 409);
+    if (["Canceled", "Refunded"].includes(order.status)) throw new ServiceError(`Cannot resend a ${order.status.toLowerCase()} order`, 409);
+    const full = order.deliveredQuantity >= order.quantity;
+    if (full) await queueDelivered(tx, order);
+    else await queueDelivered(tx, order, { partial: true, deliveredQuantity: order.deliveredQuantity });
+    await logOrderEvent(tx, orderId, "admin", "delivery_resent", "Delivery re-sent to the buyer");
+    if (order.userId) {
+      await notify(tx, order.userId, "Delivery resent", "Your delivered account information was re-sent — see your order vault.", "delivery");
+    }
+    return order;
+  });
+}
+
 // ─── Fulfilment types: progress, proofs, service + partial delivery ────
 // Every transition below writes an order_events row in the same
 // transaction (the buyer order page renders its timeline from them).
@@ -1037,6 +1351,7 @@ export async function openDispute(orderId: string, userId: string, reason: strin
     await tx.order.update({ where: { id: orderId }, data: { status: "Disputed", escrowState: "disputed", disputedAt: new Date() } });
     await logOrderEvent(tx, orderId, "buyer", "dispute_opened", reason.trim().slice(0, 200));
     await notifyAdmins(tx, "Dispute opened", `A dispute was opened for order ${orderCode(orderId)}: ${reason.trim().slice(0, 120)}`, "alert");
+    if (order.userId) await notify(tx, order.userId, "Dispute opened", `Your dispute for order ${orderCode(orderId)} is open — escrow is frozen while the store reviews it.`, "alert");
     await queueDisputeOpened(tx, order, reason.trim());
     await queueAdminDisputeAlert(tx, order, reason.trim());
     return dispute;

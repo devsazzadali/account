@@ -16,3 +16,25 @@ export function PageLoader({ label = "Loading..." }: { label?: string }) {
     </div>
   );
 }
+
+// ── Shimmer building blocks (aso_premium2) ─────────────────────
+// The .skeleton class (globals.css) sweeps a light band across a
+// soft tint — use these anywhere a surface loads asynchronously so
+// every loading state shares one premium treatment.
+export function SkeletonBlock({ className = "" }: { className?: string }) {
+  return <div className={`skeleton ${className}`} aria-hidden />;
+}
+
+export function SkeletonCard({ className = "" }: { className?: string }) {
+  return (
+    <div className={`rounded-[1.75rem] border border-slate-900/[0.07] bg-white p-4 shadow-card ${className}`} aria-hidden>
+      <div className="skeleton aspect-[4/3] w-full rounded-2xl" />
+      <div className="skeleton mt-4 h-4 w-3/4 rounded-md" />
+      <div className="skeleton mt-2 h-4 w-1/2 rounded-md" />
+      <div className="mt-4 flex items-center justify-between">
+        <div className="skeleton h-6 w-16 rounded-md" />
+        <div className="skeleton h-10 w-24 rounded-xl" />
+      </div>
+    </div>
+  );
+}

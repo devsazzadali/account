@@ -2,13 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { orderCode } from "../../lib/order-ref";
-import { 
-  MessageCircle, 
-  Mail, 
-  XCircle, 
-  Upload, 
-  Clock, 
-  Package, 
+import {
+  MessageCircle,
+  Mail,
+  XCircle,
+  Upload,
+  Clock,
+  Package,
   ChevronRight,
   History,
   Zap,
@@ -18,7 +18,11 @@ import {
   Settings,
   X,
   ArrowRight,
-  Activity
+  Activity,
+  Play,
+  Download,
+  Eye,
+  Send
 } from "lucide-react";
 import { db } from "../../lib/dbclient";
 import { auth } from "../../lib/auth-client";
@@ -43,7 +47,10 @@ const EVENT_LABELS: Record<string, string> = {
   payment_submitted: "Payment submitted by buyer",
   payment_verified: "Payment verified — escrow started",
   payment_rejected: "Payment rejected",
+  trading_started: "Seller changed order status to: Preparing",
   delivered: "Credentials delivered",
+  delivery_confirmed: "Seller confirmed delivery",
+  delivery_resent: "Delivery resent to buyer",
   completed: "Order completed — escrow released",
   canceled: "Order canceled",
   refunded: "Refunded to buyer wallet",
@@ -54,6 +61,65 @@ const EVENT_LABELS: Record<string, string> = {
   partial_confirmed: "Buyer confirmed the delivered part",
   partial_canceled: "Remainder cancelled — pro-rated refund",
 };
+
+/** Accounts Info delivery form — the seller-desk field layout (Z2U
+ *  parity). The four `required` fields are the ones Z2U marks with *;
+ *  the same spec drives the form, the bulk CSV template and the CSV
+ *  upload parser, so the three can never drift apart. */
+interface DeliveryUnitField { key: string; label: string; required?: boolean; placeholder?: string }
+const DELIVERY_UNIT_FIELDS: DeliveryUnitField[] = [
+  { key: "login_account", label: "Login Account", required: true },
+  { key: "login_password", label: "Login Password", required: true },
+  { key: "two_factor_code", label: "2FA Code", required: true, placeholder: "If not filled in (none)" },
+  { key: "cookies", label: "cookies", required: true, placeholder: "If not filled in (none)" },
+  { key: "secondary_password", label: "Secondary Password(Security Answer)", placeholder: "If not filled in (none)" },
+  { key: "reg_last_name", label: "Account registration information (Last Name)" },
+  { key: "reg_first_name", label: "Account registration information (First Name)" },
+  { key: "reg_country", label: "Account registration information (Country)" },
+  { key: "reg_dob", label: "Account registration information (date of birth)" },
+  { key: "bind_email", label: "Bind Email Address" },
+  { key: "bind_mailbox_password", label: "Bind Mailbox Password" },
+  { key: "bind_security_1", label: "Bind mailbox security issue 1" },
+  { key: "secret_answer_1", label: "Secret Answer 1" },
+  { key: "bind_security_2", label: "Bind mailbox security issue 2" },
+  { key: "secret_answer_2", label: "Secret Answer 2" },
+  { key: "bind_security_3", label: "Bind mailbox security issue 3" },
+  { key: "secret_answer_3", label: "Secret Answer 3" },
+  { key: "additional_info", label: "Additional information" },
+];
+
+type DeliveryUnit = Record<string, string>;
+
+/** Minimal CSV reader (quoted fields, embedded commas/newlines) — the
+ *  bulk template is a flat accounts sheet, so no dependency is needed. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ",") {
+      row.push(cell); cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      rows.push(row); row = [];
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length > 0) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+}
+
+function csvEscape(v: string): string {
+  return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
 
 /** Audit trail: the order_events rows when present; older orders fall
  *  back to the order's own timestamps. */
@@ -128,17 +194,17 @@ function FormInput({ label, value, onChange, type = "text", required = false, pl
 export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsProps) {
   const [status, setStatus] = useState(order?.status || "New Order");
   const [loading, setLoading] = useState(false);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  
-  // Delivery writes the SAME credential_* fields the customer's vault
-  // reads (the old build wrote an account_info blob nobody ever read).
-  const [credUsername, setCredUsername] = useState(order?.credential_username || "");
-  const [credPassword, setCredPassword] = useState(order?.credential_password || "");
-  const [credNotes, setCredNotes] = useState(order?.credential_notes || "");
-  const [cred2fa, setCred2fa] = useState(order?.two_factor_secret || "");
-  const [credRecovery, setCredRecovery] = useState(order?.recovery_email || "");
-  const [isSubmittingInfo, setIsSubmittingInfo] = useState(false);
-  const [showDeliverModal, setShowDeliverModal] = useState(false);
+
+  // Accounts Info delivery workspace: one unit of account info per
+  // Submit (the server stores them on orders.delivery_data and mirrors
+  // the first unit into the credential_* fields the buyer's vault
+  // reads — so nothing about the buyer side had to change).
+  const emptyUnitForm = () => Object.fromEntries(DELIVERY_UNIT_FIELDS.map((f) => [f.key, ""])) as DeliveryUnit;
+  const [unitForm, setUnitForm] = useState<DeliveryUnit>(emptyUnitForm);
+  const [isSubmittingUnit, setIsSubmittingUnit] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [showStartModal, setShowStartModal] = useState(false);
+  const [showUnitsModal, setShowUnitsModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
 
   // P1: fresh detail (events trail, dispute record, remarks, variant,
@@ -177,6 +243,23 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
 
   const d = detail || order;
   const disputeReason = d?.dispute?.reason || order?.dispute_reason || null;
+
+  // Buyer display name — never "Anonymous" when any real identifier
+  // exists: API buyer_name (profile full name → profile username →
+  // order username) → local fallbacks → the email prefix.
+  const buyerEmail = d?.customer_email || order?.customer_email || "";
+  const buyerName =
+    d?.buyer_name || order?.buyer_name ||
+    d?.username || order?.username ||
+    (buyerEmail.includes("@") ? buyerEmail.split("@")[0] : "") ||
+    "Anonymous";
+  const buyerUsername = d?.buyer_username || order?.buyer_username || d?.username || order?.username || null;
+
+  // Accounts Info delivery state (orders.delivery_data).
+  const deliveryUnits: DeliveryUnit[] = Array.isArray(d?.delivery_data?.units) ? d.delivery_data.units : [];
+  const deliveryConfirmedAt: string | null = d?.delivery_data?.confirmed_at || null;
+  const settledForDelivery =
+    d?.payment_status === "paid" || Number(d?.total_price ?? order?.total_price ?? 0) === 0;
 
   // Intake labels from the product category's public intake schema.
   const productCategoryName = (Array.isArray(order?.products) ? order.products[0] : order?.products)?.category;
@@ -246,8 +329,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
       toast.error(e.message);
     } finally {
       setLoading(false);
-      setShowConfirmModal(false);
-      setShowDeliverModal(false);
+      setShowStartModal(false);
       setShowCancelModal(false);
     }
   }
@@ -279,30 +361,96 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
     setProofNote("");
   }
 
-  async function handleConfirmDeliver() {
-      setIsSubmittingInfo(true);
+  // Accounts Info Submit: deliver ONE unit from the form. The server
+  // validates the required fields; the form clears for the next unit.
+  async function handleSubmitUnit() {
+      const missing = DELIVERY_UNIT_FIELDS.filter((f) => f.required && !(unitForm[f.key] || "").trim());
+      if (missing.length > 0) {
+          toast.error(`Please fill the required fields: ${missing.map((f) => f.label).join(", ")}`);
+          return;
+      }
+      setIsSubmittingUnit(true);
       try {
           const res = await fetch(`/api/orders/${order.id}`, {
             method: "POST",
             credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "deliver", username: credUsername, password: credPassword, notes: credNotes, two_factor_secret: cred2fa, recovery_email: credRecovery }),
+            body: JSON.stringify({ action: "submit_unit", unit: unitForm }),
           });
           const json = await res.json();
-          if (!res.ok) throw new Error(json.error || "Delivery failed");
-          setStatus("Delivering");
-          setShowDeliverModal(false);
-          toast.success("Credentials delivered — they are now in the customer's vault!");
+          if (!res.ok) throw new Error(json.error || "Submission failed");
+          if (json.order?.status) setStatus(json.order.status);
+          setUnitForm(emptyUnitForm());
+          toast.success("Account submitted — delivered to the buyer");
+          await loadDetail();
       } catch (e: any) {
-          toast.error("Failed to deliver: " + e.message);
+          toast.error("Failed to submit: " + e.message);
       } finally {
-          setIsSubmittingInfo(false);
+          setIsSubmittingUnit(false);
+      }
+  }
+
+  // Bulk delivery template: a CSV whose header row is exactly the
+  // Accounts Info field labels — fill one row per account, upload it
+  // back, and every row becomes a delivered unit.
+  function downloadBulkTemplate() {
+      const header = DELIVERY_UNIT_FIELDS.map((f) => csvEscape(f.label)).join(",");
+      const sample = DELIVERY_UNIT_FIELDS.map((f) => {
+          if (f.key === "login_account") return "account@example.com";
+          if (f.key === "login_password") return "password123";
+          if (f.key === "two_factor_code") return "2FASECRET";
+          if (f.key === "cookies") return "cookie-data";
+          return "";
+      }).join(",");
+      const blob = new Blob([`${header}\n${sample}\n`], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "bulk-delivery-form-template.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+  }
+
+  async function handleBulkUpload(file: File | null) {
+      if (!file) return;
+      setBulkBusy(true);
+      try {
+          const rows = parseCsv(await file.text());
+          if (rows.length < 2) throw new Error("The file has no account rows — fill the template and upload it again");
+          const header = rows[0].map((h) => h.trim().toLowerCase());
+          const keyFor = (h: string) =>
+              DELIVERY_UNIT_FIELDS.find((f) => f.label.toLowerCase() === h || f.key === h)?.key || null;
+          const units: DeliveryUnit[] = [];
+          for (const row of rows.slice(1)) {
+              const unit: DeliveryUnit = {};
+              header.forEach((h, i) => {
+                  const key = keyFor(h);
+                  if (key) unit[key] = (row[i] || "").trim();
+              });
+              if (Object.values(unit).some((v) => v !== "")) units.push(unit);
+          }
+          if (units.length === 0) throw new Error("No account rows found in the file");
+          const res = await fetch(`/api/orders/${order.id}`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "submit_units_bulk", units }),
+          });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "Bulk submission failed");
+          if (json.order?.status) setStatus(json.order.status);
+          toast.success(`${units.length} account(s) submitted — delivered to the buyer`);
+          await loadDetail();
+      } catch (e: any) {
+          toast.error("Bulk upload failed: " + e.message);
+      } finally {
+          setBulkBusy(false);
       }
   }
 
   const handleChatNow = () => {
-      if (order.username) {
-          lsSet("selectedUserChat", order.username);
+      if (buyerUsername) {
+          lsSet("selectedUserChat", buyerUsername);
           // QA3 D5 fix: actually navigate to the Messages tab (the
           // component previously only staged the chat and told the admin
           // to navigate manually). Mirrors AdminCustomers' pattern.
@@ -363,7 +511,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
               <div key={step.id} className="relative z-10 flex flex-col items-center group">
                 <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-sm font-black border-4 transition-all duration-500 ${
                   idx + 1 <= currentStep 
-                  ? "bg-primary-600 border-primary-100 text-white scale-110 shadow-lg shadow-primary-600/20" 
+                  ? "bg-gradient-to-br from-primary-500 to-teal-500 border-primary-100 text-white scale-110 shadow-lg shadow-primary-600/20" 
                   : "bg-white border-slate-100 text-slate-300 group-hover:border-primary-200 group-hover:text-primary-600"
                 }`}>
                   {idx + 1 <= currentStep && idx + 1 < STEPS.length ? (
@@ -409,12 +557,12 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
           <div className="p-4 md:p-10">
             <div className="flex flex-wrap items-center justify-between bg-slate-50/70 p-4 md:p-8 rounded-[1.25rem] border border-slate-900/[0.06]">
                 <div className="flex flex-wrap items-center gap-4 md:gap-8">
-                    <div className="w-20 h-20 rounded-2xl overflow-hidden bg-primary-600 border-4 border-white shadow-lg flex items-center justify-center shrink-0">
-                        <span className="text-white font-bold text-3xl">{(order.username || "B").charAt(0).toUpperCase()}</span>
+                    <div className="w-20 h-20 rounded-2xl overflow-hidden bg-gradient-to-br from-primary-500 to-teal-500 border-4 border-white shadow-card flex items-center justify-center shrink-0">
+                        <span className="text-white font-bold text-3xl">{buyerName.charAt(0).toUpperCase()}</span>
                     </div>
                     <div>
                         <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-[0.22em] mb-1">Buyer</div>
-                        <h4 className="text-2xl font-bold text-slate-900 tracking-tight">{order.username || 'Anonymous'}</h4>
+                        <h4 className="text-2xl font-bold text-slate-900 tracking-tight">{buyerName}</h4>
                     </div>
                     <div className="flex flex-wrap gap-3 md:ml-10">
                         <button onClick={handleChatNow} className="btn-primary flex items-center gap-2.5 px-5 py-3 rounded-xl text-[11px] font-bold uppercase tracking-wider">
@@ -443,37 +591,79 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
                             <MetadataItem label="Product" value={product?.title || "N/A"} />
                         </div>
                         <div className="space-y-6">
-                            <MetadataItem label="Buyer" value={order?.username || "Anonymous"} />
+                            <MetadataItem label="Buyer" value={buyerName} />
                             <MetadataItem label="Buyer Email" value={order?.customer_email || "N/A"} />
                         </div>
                     </div>
 
                     <div className="pt-10">
                         <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-[0.22em] mb-6">Operational Actions</div>
-                        <div className="flex gap-4 flex-wrap">
-                            {d?.payment_status === "pending_verification" && (
+                        <div className="flex gap-4 flex-wrap items-start">
+                            {status === "New Order" && (
+                                <>
+                                    <button
+                                        onClick={() => setShowStartModal(true)}
+                                        disabled={loading}
+                                        className="btn-primary px-10 py-4 rounded-xl text-[12px] font-black uppercase tracking-[0.18em] disabled:opacity-50 flex items-center gap-3"
+                                    >
+                                        <Play size={16} /> Start Trading
+                                    </button>
+                                    {d?.payment_status === "pending_verification" ? (
+                                        <p className="text-[12px] font-bold text-blue-600 bg-blue-50 border border-blue-100 rounded-2xl px-5 py-4 flex-1 min-w-[260px]">
+                                            A payment is waiting for verification — approve or reject it in the Payment Verification tab. You can start trading now; delivery unlocks on approval.
+                                        </p>
+                                    ) : d?.payment_status === "paid" || Number(d?.total_price ?? order?.total_price ?? 0) === 0 ? (
+                                        <p className="text-[12px] font-bold text-slate-500 bg-slate-50 border border-slate-100 rounded-2xl px-5 py-4 flex-1 min-w-[260px]">
+                                            Start trading to accept this order and move it to Preparing — the Accounts Info delivery form opens there.
+                                        </p>
+                                    ) : (
+                                        <p className="text-[12px] font-bold text-amber-600 bg-amber-50 border border-amber-100 rounded-2xl px-5 py-4 flex-1 min-w-[260px]">
+                                            The buyer has not paid yet. You can start trading now to prepare the order — delivery unlocks as soon as the payment is verified.
+                                        </p>
+                                    )}
+                                </>
+                            )}
+                            {status !== "New Order" && d?.payment_status === "pending_verification" && (
                                 <p className="text-[12px] font-bold text-blue-600 bg-blue-50 border border-blue-100 rounded-2xl px-5 py-4">
                                     A payment is waiting for verification — approve or reject it in the Payment Verification tab. Delivery starts automatically on approval.
                                 </p>
                             )}
-                            {d?.payment_status === "unpaid" && status === "New Order" && (
-                                <p className="text-[12px] font-bold text-amber-600 bg-amber-50 border border-amber-100 rounded-2xl px-5 py-4">
-                                    Unpaid order — no action needed until the buyer pays.
-                                </p>
-                            )}
-                            {d?.payment_status === "paid" && status === "PREPARING" && (
+                            {status === "PREPARING" && (settledForDelivery ? (
                                 <p className="text-[12px] font-bold text-slate-500 bg-slate-50 border border-slate-100 rounded-2xl px-5 py-4">
-                                    Paid and in escrow. Deliver the credentials below — or add inventory stock for this product and it will auto-deliver on the next payment.
+                                    {isService
+                                        ? "Paid and in escrow. Post progress below and complete the service with a proof."
+                                        : "Paid and in escrow. Fill in the Accounts Info form below and Submit each account — or add inventory stock for this product and it will auto-deliver on the next payment."}
+                                </p>
+                            ) : (
+                                <p className="text-[12px] font-bold text-amber-600 bg-amber-50 border border-amber-100 rounded-2xl px-5 py-4">
+                                    Waiting for payment — trading has started, and the delivery form unlocks as soon as the buyer's payment is verified.
+                                </p>
+                            ))}
+                            {status === "Delivering" && (
+                                <>
+                                    <button
+                                        onClick={() => orderAction("complete")}
+                                        disabled={loading}
+                                        className="px-8 py-3.5 bg-emerald-600 text-white rounded-xl text-[11px] font-bold uppercase tracking-[0.18em] shadow-lg shadow-emerald-600/25 hover:bg-emerald-700 hover:-translate-y-px transition-all disabled:opacity-50"
+                                    >
+                                        COMPLETE ORDER — RELEASE ESCROW
+                                    </button>
+                                    {deliveredQty < orderQty && (
+                                        <p className="text-[12px] font-bold text-slate-500 bg-slate-50 border border-slate-100 rounded-2xl px-5 py-4 flex-1 min-w-[260px]">
+                                            {deliveredQty} of {orderQty} unit(s) delivered — submit the remaining account(s) in the Accounts Info form below.
+                                        </p>
+                                    )}
+                                </>
+                            )}
+                            {status === "Completed" && (
+                                <p className="text-[12px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 rounded-2xl px-5 py-4">
+                                    Order completed — escrow released. The delivered account information stays available below.
                                 </p>
                             )}
-                            {status === "Delivering" && (
-                                <button
-                                    onClick={() => orderAction("complete")}
-                                    disabled={loading}
-                                    className="px-8 py-3.5 bg-emerald-600 text-white rounded-xl text-[11px] font-bold uppercase tracking-[0.18em] shadow-lg shadow-emerald-600/25 hover:bg-emerald-700 hover:-translate-y-px transition-all disabled:opacity-50"
-                                >
-                                    COMPLETE ORDER — RELEASE ESCROW
-                                </button>
+                            {(status === "Canceled" || status === "Refunded") && (
+                                <p className="text-[12px] font-bold text-slate-500 bg-slate-50 border border-slate-100 rounded-2xl px-5 py-4">
+                                    This order is {status.toLowerCase()} and closed — no further actions are available.
+                                </p>
                             )}
                             {status === "Disputed" && (
                                 <>
@@ -537,7 +727,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
             {/* Fulfilment workspace: progress, proofs, service completion, partial delivery */}
             {d?.payment_status === "paid" && !orderClosed && (
             <div className="mt-8 md:mt-12 grid grid-cols-12 gap-6 lg:gap-10">
-                <div className="col-span-12 lg:col-span-6 bg-slate-50/50 p-5 md:p-8 rounded-[2rem] border border-slate-200/60 space-y-6">
+                <div className="col-span-12 lg:col-span-6 bg-slate-50/60 p-5 md:p-8 rounded-[2rem] border border-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-6">
                     <h3 className="text-[12px] font-black text-slate-900 uppercase tracking-widest italic">Fulfilment</h3>
                     <LedgerItem label="Delivered" value={`${deliveredQty} of ${orderQty} unit(s)`} />
                     {status !== "Disputed" && (
@@ -553,7 +743,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
                         <button
                             onClick={async () => { if (!progressNote.trim()) { toast.error("Write a progress note first"); return; } await orderAction("progress", { note: progressNote.trim() }); setProgressNote(""); }}
                             disabled={loading}
-                            className="mt-3 px-8 py-3 bg-primary-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-primary-700 transition-all disabled:opacity-50"
+                            className="btn-primary mt-3 px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
                         >
                             Post Progress Update
                         </button>
@@ -571,7 +761,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
                             <button
                                 onClick={() => orderAction("deliver_units", { units: Number(deliverUnits) || 1 })}
                                 disabled={loading}
-                                className="px-6 py-3 bg-primary-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:opacity-90 transition-all disabled:opacity-50"
+                                className="btn-primary px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
                             >
                                 Deliver Units
                             </button>
@@ -610,7 +800,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
                     </div>
                     )}
                 </div>
-                <div className="col-span-12 lg:col-span-6 bg-slate-50/50 p-5 md:p-8 rounded-[2rem] border border-slate-200/60 space-y-5">
+                <div className="col-span-12 lg:col-span-6 bg-slate-50/60 p-5 md:p-8 rounded-[2rem] border border-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-5">
                     <h3 className="text-[12px] font-black text-slate-900 uppercase tracking-widest italic">Delivery Proofs</h3>
                     {proofs.length === 0 && <p className="text-[12px] font-bold text-slate-400">No proofs attached yet.</p>}
                     <div className="space-y-3">
@@ -639,7 +829,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
                             />
                         </div>
                         <div className="flex gap-3">
-                            <label className={`px-6 py-3 bg-primary-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:opacity-90 transition-all flex items-center gap-2 ${proofBusy ? "opacity-50 pointer-events-none" : "cursor-pointer"}`}>
+                            <label className={`btn-primary px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${proofBusy ? "opacity-50 pointer-events-none" : "cursor-pointer"}`}>
                                 <Upload size={14} /> {proofBusy ? "Uploading…" : "Upload Proof File"}
                                 <input
                                     type="file"
@@ -659,7 +849,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
 
             {/* Internal remarks + audit timeline (P1) */}
             <div className="mt-8 md:mt-12 grid grid-cols-12 gap-6 lg:gap-10">
-                <div className="col-span-12 lg:col-span-6 bg-slate-50/50 p-5 md:p-8 rounded-[2rem] border border-slate-200/60">
+                <div className="col-span-12 lg:col-span-6 bg-slate-50/60 p-5 md:p-8 rounded-[2rem] border border-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                     <h3 className="text-[12px] font-black text-slate-900 uppercase tracking-widest italic mb-4">Internal Remarks</h3>
                     <p className="text-[11px] font-bold text-slate-400 mb-4">Visible to the store team only — never shown to the buyer. The orders list filter searches this text.</p>
                     <textarea
@@ -672,12 +862,12 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
                     <button
                         onClick={saveRemarks}
                         disabled={savingRemarks}
-                        className="mt-4 px-8 py-3 bg-primary-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-primary-700 transition-all disabled:opacity-50"
+                        className="btn-primary mt-4 px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
                     >
                         {savingRemarks ? "Saving…" : "Save Remarks"}
                     </button>
                 </div>
-                <div className="col-span-12 lg:col-span-6 bg-slate-50/50 p-5 md:p-8 rounded-[2rem] border border-slate-200/60">
+                <div className="col-span-12 lg:col-span-6 bg-slate-50/60 p-5 md:p-8 rounded-[2rem] border border-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                     <h3 className="text-[12px] font-black text-slate-900 uppercase tracking-widest italic mb-6 flex items-center gap-2">
                         <Activity size={14} className="text-primary-600" /> Order Timeline
                     </h3>
@@ -685,30 +875,120 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
                 </div>
             </div>
 
-            {/* Account Info Form Section — credential delivery; service
+            {/* Accounts Info delivery workspace — the seller desk flow:
+                Submit delivers one account unit at a time; Confirm
+                Delivered signs off once every unit is in. Service
                 orders complete via proof instead (fulfilment workspace). */}
-            {d?.payment_status === "paid" && !isService && (status === "PREPARING" || status === "Delivering" || status === "Disputed") && (
+            {!isService && (["PREPARING", "Delivering", "Disputed", "Completed"].includes(status) || deliveryUnits.length > 0) && (
             <div className="mt-16">
                 <div className="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-[0_8px_30px_rgb(0,0,0,0.02)] overflow-hidden">
-                    <div className="bg-primary-600 px-10 py-6 flex justify-between items-center text-white">
+                    <div className="bg-gradient-to-r from-primary-700 via-primary-600 to-teal-600 px-6 md:px-10 py-6 flex justify-between items-center text-white">
                         <div className="flex items-center gap-4">
                             <Zap size={18} className="text-white" />
-                            <h3 className="text-[13px] font-black uppercase tracking-[0.2em] italic">Encrypted Asset Credentials</h3>
+                            <h3 className="text-[13px] font-black uppercase tracking-[0.2em] italic">Accounts Info</h3>
                         </div>
-                        <div className="px-3 py-1 bg-white/10 rounded-lg text-[9px] font-black uppercase tracking-widest text-white/50">SECURE V2</div>
+                        <div className="px-3 py-1 bg-white/10 rounded-lg text-[9px] font-black uppercase tracking-widest text-white/70">SECURE DELIVERY</div>
                     </div>
-                    <div className="p-10 bg-white grid grid-cols-1 md:grid-cols-2 gap-10">
-                        <FormInput label="Credential Username / Email" value={credUsername} onChange={setCredUsername} required />
-                        <FormInput label="Credential Password" value={credPassword} onChange={setCredPassword} required />
-                        <FormInput label="2FA Secret (optional)" value={cred2fa} onChange={setCred2fa} placeholder="Base32 secret — the buyer's vault generates live codes from it" />
-                        <FormInput label="Recovery Email (optional)" value={credRecovery} onChange={setCredRecovery} placeholder="Recovery email for the delivered account" />
-                        <FormInput label="Delivery Notes (optional)" value={credNotes} onChange={setCredNotes} placeholder="Anything the buyer should know..." />
-                        <div className="col-span-2 pt-6">
-                            <button onClick={() => setShowDeliverModal(true)} disabled={isSubmittingInfo} className="px-12 py-4 bg-primary-600 text-white rounded-2xl font-black text-[12px] uppercase tracking-[0.3em] shadow-2xl shadow-primary-600/30 hover:bg-primary-700 transition-all disabled:opacity-50 flex items-center gap-3">
-                                {isSubmittingInfo ? <Loader2 size={18} className="animate-spin" /> : <>TRANSMIT DATA <ArrowRight size={16} /></>}
-                            </button>
+
+                    {!settledForDelivery ? (
+                        <div className="p-6 md:p-10">
+                            <p className="text-[12px] font-bold text-amber-600 bg-amber-50 border border-amber-100 rounded-2xl px-5 py-4">
+                                Waiting for payment — the Accounts Info form unlocks as soon as the buyer's payment is verified. No account information can be delivered before then.
+                            </p>
+                        </div>
+                    ) : (
+                    <div className="p-6 md:p-10 space-y-10">
+                        {deliveryUnits.length > 0 && (
+                            <div className="flex flex-wrap gap-3">
+                                <button onClick={() => setShowUnitsModal(true)} className="flex items-center gap-2.5 px-5 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl text-[11px] font-bold uppercase tracking-wider hover:bg-slate-50 transition-colors">
+                                    <Eye size={15} /> View Delivery Account Information
+                                </button>
+                                <button
+                                    onClick={() => { if (confirm("Re-send the delivered account information to the buyer?")) orderAction("resend_delivery"); }}
+                                    disabled={loading}
+                                    className="flex items-center gap-2.5 px-5 py-3 bg-white border border-slate-200 text-slate-700 rounded-xl text-[11px] font-bold uppercase tracking-wider hover:bg-slate-50 transition-colors disabled:opacity-50"
+                                >
+                                    <Send size={15} /> Resend Order
+                                </button>
+                            </div>
+                        )}
+
+                        {["PREPARING", "Delivering", "Disputed"].includes(status) && deliveredQty < orderQty && (
+                            <>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
+                                    {DELIVERY_UNIT_FIELDS.map((f) => (
+                                        <FormInput
+                                            key={f.key}
+                                            label={f.label}
+                                            value={unitForm[f.key] || ""}
+                                            onChange={(v: string) => setUnitForm((prev) => ({ ...prev, [f.key]: v }))}
+                                            required={!!f.required}
+                                            placeholder={f.placeholder || ""}
+                                        />
+                                    ))}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-4">
+                                    <button
+                                        onClick={handleSubmitUnit}
+                                        disabled={isSubmittingUnit}
+                                        className="btn-primary px-10 py-4 rounded-2xl font-black text-[12px] uppercase tracking-[0.25em] disabled:opacity-50 flex items-center gap-3"
+                                    >
+                                        {isSubmittingUnit ? <Loader2 size={18} className="animate-spin" /> : <>Submit <ArrowRight size={16} /></>}
+                                    </button>
+                                    <span className="text-[11px] font-bold text-slate-400">
+                                        Submitting delivers account {deliveredQty + 1} of {orderQty} to the buyer immediately.
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap gap-3 pt-2 border-t border-slate-100">
+                                    <button onClick={downloadBulkTemplate} className="flex items-center gap-2.5 px-5 py-3 mt-4 bg-white border border-amber-200 text-amber-600 rounded-xl text-[11px] font-bold uppercase tracking-wider hover:bg-amber-50 transition-colors">
+                                        <Download size={15} /> Download Bulk Delivery Form Template
+                                    </button>
+                                    <label className={`flex items-center gap-2.5 px-5 py-3 mt-4 bg-white border border-slate-200 text-slate-700 rounded-xl text-[11px] font-bold uppercase tracking-wider hover:bg-slate-50 transition-colors ${bulkBusy ? "opacity-50 pointer-events-none" : "cursor-pointer"}`}>
+                                        <Upload size={15} /> {bulkBusy ? "Uploading…" : "Upload Filled Form (CSV)"}
+                                        <input
+                                            type="file"
+                                            accept=".csv,text/csv"
+                                            className="hidden"
+                                            onChange={(e) => { handleBulkUpload(e.target.files?.[0] || null); e.target.value = ""; }}
+                                        />
+                                    </label>
+                                </div>
+                            </>
+                        )}
+
+                        {["PREPARING", "Delivering"].includes(status) && (
+                            <div className="flex flex-wrap justify-end items-center gap-4 pt-2 border-t border-slate-100">
+                                {deliveryConfirmedAt ? (
+                                    <span className="px-5 py-3.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-[11px] font-black uppercase tracking-[0.14em] flex items-center gap-2">
+                                        <CheckCircle size={15} /> Delivery Confirmed — {new Date(deliveryConfirmedAt).toLocaleString()}
+                                    </span>
+                                ) : (
+                                    <button
+                                        onClick={() => orderAction("confirm_delivered")}
+                                        disabled={loading || deliveredQty < orderQty}
+                                        title={deliveredQty < orderQty ? "Submit every account first" : "Confirm the delivery"}
+                                        className="btn-primary px-10 py-4 rounded-2xl font-black text-[12px] uppercase tracking-[0.25em] disabled:opacity-40 flex items-center gap-3"
+                                    >
+                                        {loading ? <Loader2 size={18} className="animate-spin" /> : "Confirm Delivered"}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        <div>
+                            <div className="flex items-baseline justify-between mb-3">
+                                <span className="text-[13px] font-black text-slate-900">Trading Status {deliveredQty}/{orderQty} delivered</span>
+                                {deliveryConfirmedAt && <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600">Confirmed</span>}
+                            </div>
+                            <div className="h-2.5 bg-slate-900/[0.07] rounded-full overflow-hidden">
+                                <div
+                                    className="h-full bg-gradient-to-r from-primary-500 to-teal-400 rounded-full transition-all duration-700"
+                                    style={{ width: `${orderQty > 0 ? Math.min(100, (deliveredQty / orderQty) * 100) : 0}%` }}
+                                />
+                            </div>
                         </div>
                     </div>
+                    )}
                 </div>
             </div>
             )}
@@ -716,30 +996,73 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
         </div>
       </div>
 
-      {/* Deliver Account Info Modal */}
-      {showDeliverModal && (
+      {/* Start Trading Confirm Modal — the seller accepts the order
+          and it moves to Preparing. */}
+      {showStartModal && (
           <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4">
-              <div className="fixed inset-0 bg-black/40" onClick={() => setShowDeliverModal(false)} />
+              <div className="fixed inset-0 bg-black/40" onClick={() => setShowStartModal(false)} />
               <div className="relative bg-white w-full max-w-[450px] rounded-3xl shadow-2xl overflow-hidden border border-slate-100">
-                  <div className="bg-primary-600 px-6 py-4 flex justify-between items-center text-white text-[11px] font-black uppercase tracking-widest">
-                      <span className="flex items-center gap-2"><Zap size={14} className="text-white" /> Data Transmission</span>
-                      <button onClick={() => setShowDeliverModal(false)} className="hover:text-primary-100 transition-colors"><X size={18} /></button>
+                  <div className="bg-gradient-to-r from-primary-700 via-primary-600 to-teal-600 px-6 py-4 flex justify-between items-center text-white text-[11px] font-black uppercase tracking-widest">
+                      <span className="flex items-center gap-2"><Play size={14} className="text-white" /> Confirm</span>
+                      <button onClick={() => setShowStartModal(false)} className="hover:text-primary-100 transition-colors"><X size={18} /></button>
                   </div>
-                  <div className="p-10 text-center">
-                      <div className="w-16 h-16 bg-amber-50 text-amber-500 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-inner">
-                          <Zap size={32} />
-                      </div>
-                      <h3 className="text-lg font-black text-slate-900 mb-2 uppercase italic tracking-tight">Transmit Credentials?</h3>
-                      <p className="text-[12px] text-slate-500 mb-10 font-bold uppercase tracking-tight leading-relaxed">This action will relay sensitive account data to the buyer. Status will transition to <span className="text-blue-500">DELIVERING</span>.</p>
+                  <div className="p-10">
+                      <p className="text-[15px] font-bold text-slate-900 mb-2">Whether to confirm?</p>
+                      <p className="text-[12px] text-slate-500 mb-10 font-medium leading-relaxed">
+                          Start trading on this order — its status changes to <span className="font-black text-slate-700">Preparing</span> and the buyer is notified.
+                          {d?.payment_status !== "paid" && Number(d?.total_price ?? order?.total_price ?? 0) > 0
+                              ? " The buyer has not paid yet: preparing may start, but delivery stays locked until the payment is verified."
+                              : " The Accounts Info delivery form opens next."}
+                      </p>
                       <div className="flex gap-4">
-                          <button onClick={() => setShowDeliverModal(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl text-[11px] font-black uppercase tracking-widest hover:bg-slate-200 transition-all">Hold</button>
-                          <button 
-                            onClick={handleConfirmDeliver} 
-                            disabled={isSubmittingInfo}
-                            className="flex-1 py-4 bg-primary-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest shadow-xl shadow-primary-600/25 hover:bg-primary-700 transition-all flex items-center justify-center gap-2"
+                          <button onClick={() => setShowStartModal(false)} className="flex-1 py-4 bg-red-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest shadow-xl shadow-red-500/20 hover:bg-red-700 transition-all">Cancel</button>
+                          <button
+                            onClick={() => orderAction("start_trading")}
+                            disabled={loading}
+                            className="btn-primary flex-1 py-4 rounded-2xl text-[11px] font-black uppercase tracking-widest flex items-center justify-center gap-2"
                           >
-                              {isSubmittingInfo ? <Loader2 size={16} className="animate-spin" /> : "TRANSMIT"}
+                              {loading ? <Loader2 size={16} className="animate-spin" /> : "Confirm"}
                           </button>
+                      </div>
+                  </div>
+              </div>
+          </div>
+      )}
+
+      {/* View Delivery Account Information — the batch table of every
+          account unit delivered on this order. */}
+      {showUnitsModal && (
+          <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4">
+              <div className="fixed inset-0 bg-black/40" onClick={() => setShowUnitsModal(false)} />
+              <div className="relative bg-white w-full max-w-[860px] rounded-3xl shadow-2xl overflow-hidden border border-slate-100 max-h-[88vh] flex flex-col">
+                  <div className="bg-gradient-to-r from-primary-700 via-primary-600 to-teal-600 px-6 py-4 flex justify-between items-center text-white text-[11px] font-black uppercase tracking-widest shrink-0">
+                      <span className="flex items-center gap-2"><Eye size={14} className="text-white" /> Delivery Account Information</span>
+                      <button onClick={() => setShowUnitsModal(false)} className="hover:text-primary-100 transition-colors"><X size={18} /></button>
+                  </div>
+                  <div className="p-6 md:p-8 overflow-auto">
+                      <h3 className="text-[13px] font-black text-slate-900 mb-1">Batch upload account information for transactions</h3>
+                      <p className="text-[11px] font-bold text-slate-400 mb-6">{deliveryUnits.length} account(s) delivered on this order.</p>
+                      <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                          <table className="w-full text-left text-[13px]">
+                              <thead>
+                                  <tr className="bg-slate-50 border-b border-slate-200">
+                                      <th className="px-4 py-3 font-black text-slate-500 text-[10px] uppercase tracking-widest">No.</th>
+                                      <th className="px-4 py-3 font-black text-slate-500 text-[10px] uppercase tracking-widest">Login Account</th>
+                                      <th className="px-4 py-3 font-black text-slate-500 text-[10px] uppercase tracking-widest">Login Password</th>
+                                      <th className="px-4 py-3 font-black text-slate-500 text-[10px] uppercase tracking-widest">Secondary Password (Security Answer)</th>
+                                  </tr>
+                              </thead>
+                              <tbody>
+                                  {deliveryUnits.map((u, i) => (
+                                      <tr key={i} className="border-b border-slate-100 last:border-0">
+                                          <td className="px-4 py-3 font-bold text-slate-400">{i + 1}.</td>
+                                          <td className="px-4 py-3 font-bold text-slate-900 break-all">{u.login_account || "—"}</td>
+                                          <td className="px-4 py-3 font-mono text-slate-700 break-all">{u.login_password || "—"}</td>
+                                          <td className="px-4 py-3 font-mono text-slate-700 break-all">{u.secondary_password || "—"}</td>
+                                      </tr>
+                                  ))}
+                              </tbody>
+                          </table>
                       </div>
                   </div>
               </div>
@@ -751,7 +1074,7 @@ export function AdminOrderDetails({ order, onBack, setActiveTab }: OrderDetailsP
           <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4">
               <div className="fixed inset-0 bg-black/40" onClick={() => setShowCancelModal(false)} />
               <div className="relative bg-white w-full max-w-[450px] rounded-3xl shadow-2xl overflow-hidden border border-red-100">
-                  <div className="bg-primary-600 px-6 py-4 flex justify-between items-center text-white text-[11px] font-black uppercase tracking-widest">
+                  <div className="bg-gradient-to-r from-primary-700 via-primary-600 to-teal-600 px-6 py-4 flex justify-between items-center text-white text-[11px] font-black uppercase tracking-widest">
                       <span className="flex items-center gap-2"><XCircle size={14} className="text-white" /> Protocol Termination</span>
                       <button onClick={() => setShowCancelModal(false)} className="hover:text-primary-100 transition-colors"><X size={18} /></button>
                   </div>

@@ -25,7 +25,18 @@ import { AdminCoupons } from "../components/admin/AdminCoupons";
 export function AdminDashboardPage() {
   const params = useParams();
   const router = useRouter();
-  const activeTab = (params?.tab as string) || "dashboard";
+  // Tab ids use underscores (store_info, active_offers…). A hyphenated
+  // or stale slug (old bookmark, hand-typed URL) matched NO tab and left
+  // the content area completely blank — normalize hyphens and fall back
+  // to the dashboard for anything unknown instead of rendering nothing.
+  const KNOWN_TABS = [
+    "dashboard", "performance", "products", "active_offers", "create",
+    "categories", "orders", "payments", "messages", "customers",
+    "store_info", "feedback", "coupons", "management", "violation",
+    "customizer", "store_customize", "storefront", "settings",
+  ];
+  const rawTab = ((params?.tab as string) || "dashboard").replace(/-/g, "_");
+  const activeTab = KNOWN_TABS.includes(rawTab) ? rawTab : "dashboard";
   
   const setActiveTab = (newTab: string) => {
     router.push(`/admin/${newTab}`);
@@ -114,7 +125,7 @@ export function AdminDashboardPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
             <Loader2 className="w-12 h-12 animate-spin text-[#1dbf73] mx-auto mb-4" />
             <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">Restoring Admin Protocol...</p>
@@ -179,7 +190,7 @@ export function AdminDashboardPage() {
 
   if (isManager && activeTab !== "orders") {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <Loader2 className="w-12 h-12 animate-spin text-[#1dbf73] mx-auto mb-4" />
           <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">Opening Orders...</p>

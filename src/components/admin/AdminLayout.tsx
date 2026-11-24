@@ -97,7 +97,7 @@ function OrderToast({ title, amount, onView, onDismiss }: { title: string; amoun
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -40, scale: 0.9 }}
       transition={{ type: "spring", stiffness: 400, damping: 28 }}
-      className="pointer-events-auto w-80 bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden"
+      className="pointer-events-auto w-80 bg-white rounded-3xl border border-slate-900/[0.07] shadow-popover overflow-hidden"
     >
       {/* Accent bar */}
       <div className="h-1 w-full bg-gradient-to-r from-emerald-500 to-primary-500" />
@@ -145,7 +145,7 @@ function DisputeToast({ orderCode, reason, onView, onDismiss }: { orderCode: str
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -40, scale: 0.9 }}
       transition={{ type: "spring", stiffness: 400, damping: 28 }}
-      className="pointer-events-auto w-80 bg-white rounded-3xl border border-red-200 shadow-2xl overflow-hidden"
+      className="pointer-events-auto w-80 bg-white rounded-3xl border border-red-200 shadow-popover overflow-hidden"
     >
       <div className="h-1 w-full bg-gradient-to-r from-red-500 to-amber-500" />
       <div className="p-5 flex items-start gap-4">
@@ -344,7 +344,7 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
   }
 
   return (
-    <div className="h-screen overflow-hidden bg-[#f8fafc] text-slate-900 flex font-sans selection:bg-primary-100 selection:text-primary-900">
+    <div className="h-screen overflow-hidden bg-[linear-gradient(180deg,#f8fbf9_0%,#f2f6f3_100%)] text-slate-900 flex font-sans selection:bg-primary-100 selection:text-primary-900">
       
       {/* Mobile drawer backdrop */}
       {mobileOpen && (
@@ -362,7 +362,7 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
         <div className={`h-16 flex items-center bg-white text-slate-900 shrink-0 relative overflow-hidden transition-all duration-300 border-b border-slate-900/[0.08] ${collapsed ? 'px-4 justify-center' : 'px-5 lg:px-8'}`}>
             <div className="absolute top-0 right-0 w-32 h-32 bg-primary-500/10 blur-[40px] -mr-16 -mt-16" />
             <div className="flex items-center gap-4 relative z-10 overflow-hidden">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center shadow-lg shadow-primary-500/20 shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center shadow-cta shrink-0">
                     <Zap size={20} className="text-white fill-white" />
                 </div>
                 {!collapsed && (
@@ -383,8 +383,8 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
 
         {/* User Quick Info */}
         {!collapsed && (
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-3.5 bg-slate-50/40">
-                <div className="w-11 h-11 rounded-xl border-2 border-white shadow-sm overflow-hidden bg-primary-600 shrink-0 flex items-center justify-center">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-3.5 bg-gradient-to-br from-primary-50/70 via-white to-white">
+                <div className="w-11 h-11 rounded-xl border-2 border-white shadow-card overflow-hidden bg-gradient-to-br from-primary-500 to-teal-500 shrink-0 flex items-center justify-center">
                     <span className="text-white font-black text-lg uppercase">{(username || "A").charAt(0)}</span>
                 </div>
                 <div className="min-w-0">
@@ -549,7 +549,7 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
       {/* ── Main Workspace ── */}
       <div className="flex-1 min-w-0 flex flex-col relative z-10 overflow-hidden">
         {/* Topbar */}
-        <header className="h-16 bg-white border-b border-slate-900/[0.08] px-4 sm:px-6 lg:px-8 flex justify-between items-center shrink-0 shadow-[0_1px_3px_rgba(15,23,42,0.04)] z-40">
+        <header className="h-16 bg-white/90 backdrop-blur border-b border-slate-900/[0.08] px-4 sm:px-6 lg:px-8 flex justify-between items-center shrink-0 shadow-header z-40">
           <div className="flex items-center gap-3 sm:gap-6 flex-1 min-w-0">
               <button
                   onClick={() => setMobileOpen(true)}
@@ -647,7 +647,7 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
                   aria-expanded={profileMenuOpen}
                   className="flex items-center gap-1.5 focus:outline-none"
                 >
-                  <span className={`w-9 h-9 rounded-full border border-slate-200 bg-primary-600 overflow-hidden flex items-center justify-center transition-all ${profileMenuOpen ? "ring-2 ring-primary-300" : "hover:ring-2 hover:ring-primary-200"}`}>
+                  <span className={`w-9 h-9 rounded-full border border-slate-200 bg-gradient-to-br from-primary-500 to-teal-500 overflow-hidden flex items-center justify-center transition-all ${profileMenuOpen ? "ring-2 ring-primary-300" : "hover:ring-2 hover:ring-primary-200"}`}>
                     <span className="text-white font-black text-sm uppercase">{(username || "A").charAt(0)}</span>
                   </span>
                   <ChevronDown size={14} className={`text-slate-400 transition-transform duration-200 ${profileMenuOpen ? "rotate-180" : ""}`} />
@@ -660,13 +660,13 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 6, scale: 0.98 }}
                       transition={{ duration: 0.18, ease: "easeOut" }}
-                      className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden z-50 origin-top-right"
+                      className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl border border-slate-900/[0.07] shadow-popover overflow-hidden z-50 origin-top-right"
                       role="menu"
                     >
                       {/* Identity header */}
                       <div className="p-4 border-b border-slate-100 bg-slate-50/50">
                         <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-full bg-primary-600 flex items-center justify-center shrink-0">
+                          <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center shrink-0">
                             <span className="text-white font-black uppercase">{(username || "A").charAt(0)}</span>
                           </div>
                           <div className="flex-1 min-w-0">
@@ -792,7 +792,7 @@ function MenuItem({ id, label, icon, activeTab, setActiveTab, badge, collapsed }
             onClick={() => setActiveTab(id)}
             className={`flex items-center gap-3 w-full px-3 py-2 rounded-lg transition-colors duration-200 relative group text-[13px] ${
                 isActive
-                ? "bg-primary-50 text-primary-700 font-semibold"
+                ? "bg-gradient-to-r from-primary-50 to-teal-50/60 text-primary-700 font-semibold shadow-[inset_0_0_0_1px_rgba(29,191,115,0.18)]"
                 : "text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900"
             }`}
         >
