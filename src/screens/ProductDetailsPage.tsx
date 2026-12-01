@@ -3,14 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { 
-  ShoppingCart, Zap, Clock, ThumbsUp, Star, Copy, Check, Crown,
+import {
+  ShoppingCart, Zap, Clock, Star, Check,
   MessageSquare, Share2, ChevronRight, Shield, ShieldCheck, BadgeCheck, AlertCircle, Plus, Minus
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
-import { SellerTrustCard, StockIntelligence, DeliveryTimeline, TrustBadges } from "../components/ProductTrustSystem";
+import { SellerTrustCard, DeliveryTimeline, TrustBadges } from "../components/ProductTrustSystem";
 import { deliveryInfo, etaLine } from "../lib/fulfilment";
 import { StoreClosedBanner } from "../components/StoreClosedBanner";
 import { PageLoader } from "../components/SkeletonUI";
@@ -44,11 +44,19 @@ interface Product {
 
 export function ProductDetailsPage({
   initialProduct,
+  rating: ratingProp,
+  faqs = [],
 }: {
   /** Server-rendered product from Prisma (SEO port). When provided, the
    *  screen renders it immediately — including in the SSR HTML — and the
    *  legacy client fetch is skipped. */
   initialProduct?: Product | null;
+  /** REAL review aggregate from the reviews table (server-computed).
+   *  Null = the product has no reviews and no rating is shown. */
+  rating?: { count: number; average: number } | null;
+  /** FAQ entries stored on the product's category (admin data). The
+   *  FAQ tab renders only when this is non-empty. */
+  faqs?: { q: string; a: string }[];
 } = {}) {
   const params = useParams();
   const router = useRouter();
@@ -66,11 +74,30 @@ export function ProductDetailsPage({
   const [product, setProduct] = useState<Product | null>(
     initialProduct ?? null,
   );
+  // Buyer's real wallet balance for the buy card's balance line (the
+  // same /api/wallet read the header chip uses). Stays null for
+  // signed-out visitors — the line simply doesn't render.
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    auth.getSession().then(({ data: { session } }) => {
+      if (!session?.user || cancelled) return;
+      fetch("/api/wallet", { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!cancelled && j) setWalletBalance(Number(j.wallet?.balance ?? j.balance) || 0);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [loading, setLoading] = useState(!initialProduct);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [quantity, setQuantity] = useState(1);
-  const [activeTab, setActiveTab] = useState("description");
+  const [activeTab, setActiveTab] = useState("details");
   const [reviews, setReviews] = useState<any[]>([]);
   const [variantLabel, setVariantLabel] = useState("");
 
@@ -125,6 +152,32 @@ export function ProductDetailsPage({
   const stockCap = activeVariant && activeVariant.stock != null ? Number(activeVariant.stock) : (product?.stock || 0);
   const qty = Math.min(Math.max(quantity, minQty), Math.max(stockCap, minQty));
 
+  // Rating shown under the title: the server aggregate when the page
+  // supplied one; on the legacy client-fetch path, the aggregate of
+  // the reviews this screen already loaded. No reviews → no rating.
+  const ratingAgg =
+    ratingProp !== undefined
+      ? ratingProp
+      : reviews.length > 0
+        ? {
+            count: reviews.length,
+            average:
+              reviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / reviews.length,
+          }
+        : null;
+
+  // Tab set (reference design): Details / Specifications / Reviews /
+  // FAQ — a tab exists only when its real content does.
+  const hasSpecs =
+    (product?.specs?.length ?? 0) > 0 ||
+    (product?.description?.includes("--- Properties ---") ?? false);
+  const tabs: { id: string; label: string }[] = [
+    { id: "details", label: "Details" },
+    ...(hasSpecs ? [{ id: "specs", label: "Specifications" }] : []),
+    { id: "reviews", label: `Reviews (${reviews.length})` },
+    ...(faqs.length > 0 ? [{ id: "faq", label: "FAQ" }] : []),
+  ];
+
   if (loading) return <PageLoader label="Synchronizing Asset Data..." />;
 
   if (error || !product) {
@@ -165,10 +218,10 @@ export function ProductDetailsPage({
                   className="relative rounded-[1.75rem] sm:rounded-[2.5rem] overflow-hidden border border-slate-900/[0.07] ring-1 ring-slate-900/[0.04] bg-white aspect-video group shadow-panel"
               >
                 <img src={product.image || "https://picsum.photos/seed/default/800/450"} alt={product.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-900/20 via-transparent to-transparent opacity-60"></div>
+                
 
                 <div className="absolute top-4 left-4 sm:top-6 sm:left-6">
-                  <span className="bg-gradient-to-r from-primary-600 to-teal-500 text-white px-4 py-1.5 rounded-full ring-1 ring-white/40 text-[10px] font-bold uppercase tracking-widest shadow-lg">
+                  <span className="bg-primary-600 text-white px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest">
                       {product.badge || "Verified"}
                   </span>
                 </div>
@@ -191,19 +244,64 @@ export function ProductDetailsPage({
               </div>
             </div>
 
-            {/* Tabs Section */}
-            <div className="order-3 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-900/[0.07] min-h-[300px] shadow-card">
-                <div className="flex gap-5 sm:gap-8 border-b border-slate-100 mb-8 overflow-x-auto">
-                    {["description", "delivery", "warranty"].map((tab) => (
+            {/* Key Features — a checklist built ONLY from this
+                product's real attributes (fulfilment type, ETA,
+                warranty) plus the store-wide escrow policy. Nothing
+                here is invented copy about the product. */}
+            <div className="order-3 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-900/[0.07] shadow-card">
+                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-widest mb-5">Key Features</h3>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                    <li className="flex items-start gap-3">
+                        <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center shrink-0 mt-0.5"><Check size={13} strokeWidth={3} /></span>
+                        <span>
+                            <span className="block text-sm font-bold text-slate-900">{dInfo.label}</span>
+                            <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">{dInfo.line}</span>
+                        </span>
+                    </li>
+                    <li className="flex items-start gap-3">
+                        <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center shrink-0 mt-0.5"><Check size={13} strokeWidth={3} /></span>
+                        <span>
+                            <span className="block text-sm font-bold text-slate-900">Escrow Protected</span>
+                            <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">Your payment is held in escrow until you confirm delivery</span>
+                        </span>
+                    </li>
+                    {etaLine(product.deliveryEtaHours) ? (
+                        <li className="flex items-start gap-3">
+                            <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center shrink-0 mt-0.5"><Check size={13} strokeWidth={3} /></span>
+                            <span>
+                                <span className="block text-sm font-bold text-slate-900">Delivery ETA</span>
+                                <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">{etaLine(product.deliveryEtaHours)}</span>
+                            </span>
+                        </li>
+                    ) : null}
+                    {warrantyDays ? (
+                        <li className="flex items-start gap-3">
+                            <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center shrink-0 mt-0.5"><Check size={13} strokeWidth={3} /></span>
+                            <span>
+                                <span className="block text-sm font-bold text-slate-900">{warrantyDays}-Day Warranty</span>
+                                <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">Covered by the store's warranty for this listing</span>
+                            </span>
+                        </li>
+                    ) : null}
+                </ul>
+            </div>
+
+            {/* Tabs — Details / Specifications / Reviews / FAQ
+                (reference design). Specifications and FAQ tabs exist
+                only when the product/category actually carries that
+                data; Reviews carries the real review list. */}
+            <div className="order-4 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-900/[0.07] min-h-[300px] shadow-card">
+                <div className="flex gap-5 sm:gap-8 border-b border-slate-100 mb-8 overflow-x-auto scrollbar-hide">
+                    {tabs.map((tab) => (
                         <button
-                            key={tab}
-                            onClick={() => setActiveTab(tab)}
+                            key={tab.id}
+                            onClick={() => setActiveTab(tab.id)}
                             className={`pb-4 pt-3.5 text-xs font-bold uppercase tracking-[0.2em] relative transition-colors whitespace-nowrap shrink-0 ${
-                                activeTab === tab ? "text-primary-600" : "text-slate-400 hover:text-slate-900"
+                                activeTab === tab.id ? "text-primary-600" : "text-slate-400 hover:text-slate-900"
                             }`}
                         >
-                            {tab}
-                            {activeTab === tab && (
+                            {tab.label}
+                            {activeTab === tab.id && (
                                 <motion.div layoutId="tabLine" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary-600 shadow-[0_0_10px_rgba(20,184,166,0.3)]" />
                             )}
                         </button>
@@ -219,12 +317,29 @@ export function ProductDetailsPage({
                         transition={{ duration: 0.3 }}
                         className="text-sm text-slate-500 leading-relaxed font-medium"
                     >
-                        {activeTab === "description" && (
+                        {activeTab === "details" && (
                             <div className="space-y-6">
                                 <p className="text-slate-700 text-base sm:text-lg font-medium whitespace-pre-wrap">
                                     {product.description ? product.description.split('--- Properties ---')[0].trim() : "Detailed digital asset specification is currently being synchronized."}
                                 </p>
-                                
+                                <div className="p-6 sm:p-8 bg-primary-50 rounded-3xl border border-primary-100">
+                                    <h4 className="text-slate-900 font-bold mb-4 flex items-center gap-2">
+                                        {dInfo.type === "instant" ? <Zap size={18} className="text-primary-600" /> : <Clock size={18} className="text-amber-600" />}
+                                        {dInfo.tabTitle}
+                                    </h4>
+                                    <p className="text-slate-600">{dInfo.tabCopy}</p>
+                                </div>
+                                <div className="p-6 bg-teal-50/70 rounded-3xl border border-teal-100 flex items-start gap-4">
+                                    <Shield size={24} className="text-teal-600 shrink-0" />
+                                    <div>
+                                        <h4 className="text-slate-900 font-bold mb-1">Buyer Protection</h4>
+                                        <p className="text-xs text-slate-600">Covered by the store's Buyer Protection: if the delivered credentials don't work, open a dispute on your order page and the store will replace the item or refund you to your wallet. See the Buyer Protection page for the full policy.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                        {activeTab === "specs" && (
+                            <div className="space-y-6">
                                 {/* Specification list (P2): real per-category
                                     spec values first; the legacy description
                                     "--- Properties ---" block still renders
@@ -250,80 +365,94 @@ export function ProductDetailsPage({
                                 ) : null}
                             </div>
                         )}
-                        {activeTab === "delivery" && (
-                            <div className="p-8 bg-primary-50 rounded-3xl border border-primary-100">
-                                <h4 className="text-slate-900 font-bold mb-4 flex items-center gap-2">
-                                    {dInfo.type === "instant" ? <Zap size={18} className="text-primary-600" /> : <Clock size={18} className="text-amber-600" />}
-                                    {dInfo.tabTitle}
-                                </h4>
-                                <p className="text-slate-600">{dInfo.tabCopy}</p>
+                        {activeTab === "reviews" && (
+                            <div>
+                                {ratingAgg ? (
+                                    <div className="flex items-center gap-2 mb-6">
+                                        <span className="flex gap-0.5">
+                                            {[1, 2, 3, 4, 5].map((i) => (
+                                                <Star key={i} size={15} className={i <= Math.round(ratingAgg.average) ? "text-amber-400 fill-current" : "text-slate-200 fill-current"} />
+                                            ))}
+                                        </span>
+                                        <span className="text-sm font-bold text-slate-900 tabular-nums">{ratingAgg.average.toFixed(1)} out of 5</span>
+                                        <span className="text-xs font-semibold text-slate-400">· {ratingAgg.count} {ratingAgg.count === 1 ? "review" : "reviews"}</span>
+                                    </div>
+                                ) : null}
+                                {reviews.length === 0 ? (
+                                    <p className="text-sm text-slate-400 font-medium mb-6">No reviews yet — be the first to review this product after your purchase.</p>
+                                ) : (
+                                    <div className="space-y-4 mb-8">
+                                        {reviews.map((r) => (
+                                            <div key={r.id} className="p-4 bg-slate-50/80 rounded-2xl border border-slate-900/[0.05]">
+                                                <div className="flex items-center justify-between mb-1.5">
+                                                    <span className="text-xs font-bold text-slate-900">{r.username || "Customer"}</span>
+                                                    <span className="flex items-center gap-0.5">
+                                                        {[1, 2, 3, 4, 5].map((i) => (
+                                                            <Star key={i} size={11} className={i <= r.rating ? "text-amber-400 fill-current" : "text-slate-300"} />
+                                                        ))}
+                                                    </span>
+                                                </div>
+                                                <p className="text-sm text-slate-600 font-medium">{r.comment}</p>
+                                                {r.admin_reply && (
+                                                    <div className="mt-3 bg-white border border-slate-200 rounded-xl px-3 py-2.5">
+                                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Store reply</p>
+                                                        <p className="text-[13px] text-slate-700 font-medium">{r.admin_reply}</p>
+                                                    </div>
+                                                )}
+                                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-2">{(r.created_at || "").slice(0, 10)}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                                <div className="border-t border-slate-100 pt-6">
+                                    <p className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-2">Bought this item?</p>
+                                    <p className="text-sm text-slate-500 font-medium leading-relaxed">
+                                        Reviews are tied to real purchases: once your order is completed, you can rate it — including delivery speed and service — right from the order page.
+                                    </p>
+                                    <Link href="/dashboard?tab=orders" className="btn-primary inline-block mt-3 px-6 py-3.5 rounded-xl text-[11px] font-black uppercase tracking-widest">
+                                        Go to My Orders
+                                    </Link>
+                                </div>
                             </div>
                         )}
-                        {activeTab === "warranty" && (
+                        {activeTab === "faq" && (
                             <div className="space-y-4">
-                                <div className="p-6 bg-blue-50 rounded-3xl border border-blue-100 flex items-start gap-4">
-                                    <Shield size={24} className="text-blue-600 shrink-0" />
-                                    <div>
-                                        <h4 className="text-slate-900 font-bold mb-1">Buyer Protection</h4>
-                                        <p className="text-xs text-slate-600">Covered by the store's Buyer Protection: if the delivered credentials don't work, open a dispute on your order page and the store will replace the item or refund you to your wallet. See the Buyer Protection page for the full policy.</p>
+                                {faqs.map((f, i) => (
+                                    <div key={i} className="p-5 bg-slate-50/80 rounded-2xl border border-slate-900/[0.05]">
+                                        <h4 className="text-slate-900 font-bold text-sm mb-1.5">{f.q}</h4>
+                                        <p className="text-sm text-slate-600 whitespace-pre-wrap">{f.a}</p>
                                     </div>
-                                </div>
+                                ))}
                             </div>
                         )}
                     </motion.div>
                 </AnimatePresence>
-            </div>
-
-            {/* Reviews */}
-            <div className="order-4 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 border border-slate-900/[0.07] shadow-card">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-widest mb-6">Customer Reviews ({reviews.length})</h3>
-                {reviews.length === 0 ? (
-                    <p className="text-sm text-slate-400 font-medium mb-6">No reviews yet — be the first to review this product after your purchase.</p>
-                ) : (
-                    <div className="space-y-4 mb-8">
-                        {reviews.map((r) => (
-                            <div key={r.id} className="p-4 bg-slate-50/80 rounded-2xl border border-slate-900/[0.05]">
-                                <div className="flex items-center justify-between mb-1.5">
-                                    <span className="text-xs font-bold text-slate-900">{r.username || "Customer"}</span>
-                                    <span className="flex items-center gap-0.5">
-                                        {[1, 2, 3, 4, 5].map((i) => (
-                                            <Star key={i} size={11} className={i <= r.rating ? "text-yellow-500 fill-current" : "text-slate-300"} />
-                                        ))}
-                                    </span>
-                                </div>
-                                <p className="text-sm text-slate-600 font-medium">{r.comment}</p>
-                                {r.admin_reply && (
-                                    <div className="mt-3 bg-white border border-slate-200 rounded-xl px-3 py-2.5">
-                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Store reply</p>
-                                        <p className="text-[13px] text-slate-700 font-medium">{r.admin_reply}</p>
-                                    </div>
-                                )}
-                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-2">{(r.created_at || "").slice(0, 10)}</p>
-                            </div>
-                        ))}
-                    </div>
-                )}
-                <div className="border-t border-slate-100 pt-6">
-                    <p className="text-xs font-bold text-slate-900 uppercase tracking-widest mb-2">Bought this item?</p>
-                    <p className="text-sm text-slate-500 font-medium leading-relaxed">
-                        Reviews are tied to real purchases: once your order is completed, you can rate it — including delivery speed and service — right from the order page.
-                    </p>
-                    <Link href="/dashboard?tab=orders" className="btn-primary inline-block mt-3 px-6 py-3.5 rounded-xl text-[11px] font-black uppercase tracking-widest">
-                        Go to My Orders
-                    </Link>
-                </div>
             </div>
           </div>
 
           {/* Right Column: Order Panel */}
           <div className="contents lg:block lg:col-span-5 lg:space-y-6">
             <div className="order-2 bg-white rounded-[1.75rem] sm:rounded-[2.5rem] p-6 sm:p-8 xl:p-10 border border-slate-900/[0.07] relative overflow-hidden shadow-panel">
-              <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary-500 via-emerald-400 to-teal-400"></div>
+              <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-primary-500 via-emerald-400 to-teal-400"></div>
               <div className="absolute -top-10 -right-10 w-40 h-40 bg-primary-500/[0.07] blur-[60px] rounded-full"></div>
               
               <div className="relative z-10">
-                <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 mb-4 leading-tight">{product.title}</h1>
-                
+                <h1 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 mb-3 leading-tight">{product.title}</h1>
+
+                {/* Real review aggregate — stars, average and count all
+                    come from the reviews table; no reviews, no row. */}
+                {ratingAgg ? (
+                    <div className="flex items-center gap-2 mb-4">
+                        <span className="flex gap-0.5">
+                            {[1, 2, 3, 4, 5].map((i) => (
+                                <Star key={i} size={15} className={i <= Math.round(ratingAgg.average) ? "text-amber-400 fill-current" : "text-slate-200 fill-current"} />
+                            ))}
+                        </span>
+                        <span className="text-sm font-bold text-slate-900 tabular-nums">{ratingAgg.average.toFixed(1)}</span>
+                        <span className="text-xs font-semibold text-slate-400">({ratingAgg.count} {ratingAgg.count === 1 ? "review" : "reviews"})</span>
+                    </div>
+                ) : null}
+
                 {(product.acquisitions ?? 0) > 0 && (
                 <div className="flex items-center gap-6 mb-6 pb-6 border-b border-slate-100">
                     <div className="flex items-center gap-2">
@@ -334,10 +463,9 @@ export function ProductDetailsPage({
                 )}
 
                 <div className="mb-6">
-                    <div className="text-[10px] text-primary-600 font-bold uppercase tracking-[0.3em] mb-2">Market Settlement</div>
                     <div className="flex items-baseline gap-2">
                         <span className="text-4xl font-display font-bold text-slate-900 tabular-nums">${unitPrice.toFixed(2)}</span>
-                        <span className="text-slate-400 text-xs font-bold uppercase">USD</span>
+                        <span className="text-slate-400 text-xs font-bold uppercase">USD · One-time purchase</span>
                     </div>
                     {etaLine(product.deliveryEtaHours) ? (
                         <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-slate-500">
@@ -361,7 +489,12 @@ export function ProductDetailsPage({
                     ) : null}
                 </div>
 
-                {/* Variant selector (P2) */}
+                {/* Variant selector (P2) — the reference design's
+                    option pills: the selected option carries the
+                    deep-green gradient fill. (No product in the current
+                    catalog defines variants — durations are separate
+                    listings — so this renders only when real variant
+                    data exists.) */}
                 {variants.length > 0 && (
                     <div className="mb-6">
                         <div className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.3em] mb-2.5">Option</div>
@@ -373,7 +506,7 @@ export function ProductDetailsPage({
                                     <button
                                         key={v.label}
                                         onClick={() => { setVariantLabel(v.label); setQuantity(minQty); }}
-                                        className={`px-4 py-2.5 rounded-xl border text-xs font-bold transition-all ${active ? "bg-slate-900 text-white border-slate-900" : "bg-white border-slate-200 text-slate-600 hover:border-slate-400"}`}
+                                        className={`px-4 py-2.5 rounded-full border text-xs font-bold transition-all active:scale-95 ${active ? "bg-gradient-to-b from-primary-500 to-primary-700 text-white border-transparent shadow-cta" : "bg-white border-slate-200 text-slate-600 hover:border-primary-300 hover:text-primary-700"}`}
                                     >
                                         {v.label} · ${p.toFixed(2)}
                                         {v.stock != null && v.stock <= 0 ? " · sold out" : ""}
@@ -384,9 +517,25 @@ export function ProductDetailsPage({
                     </div>
                 )}
 
-                {/* Stock Intelligence */}
-                <div className="mb-6">
-                  <StockIntelligence stock={stockCap} />
+                {/* Stock line — the product's REAL stock count, stated
+                    plainly (the old banner measured stock against an
+                    invented capacity of 100 to draw its bar). Low stock
+                    only changes the dot's colour; the words stay the
+                    same fact. */}
+                <div className="mb-6 flex items-center gap-2">
+                    {stockCap > 0 ? (
+                        <>
+                            <span className={`w-2 h-2 rounded-full ${stockCap <= 2 ? "bg-red-500" : stockCap <= 5 ? "bg-amber-500" : "bg-primary-500"} animate-pulse`} />
+                            <span className="text-[13px] font-semibold text-slate-600">
+                                In stock · <span className="text-slate-900 font-bold tabular-nums">{stockCap} available</span>
+                            </span>
+                        </>
+                    ) : (
+                        <>
+                            <span className="w-2 h-2 rounded-full bg-slate-300" />
+                            <span className="text-[13px] font-semibold text-slate-400">Out of stock</span>
+                        </>
+                    )}
                 </div>
 
                 <div className="space-y-4 mb-6">
@@ -432,6 +581,19 @@ export function ProductDetailsPage({
                     </div>
                 </div>
 
+                {/* Wallet balance line (reference design) — the signed-in
+                    buyer's REAL balance from /api/wallet; signed-out
+                    visitors never see a balance line. */}
+                {walletBalance !== null && (
+                    <div className="mb-5 -mt-1 flex items-center justify-center gap-2 text-[13px] font-medium text-slate-500">
+                        <span>Your wallet balance: <span className="font-bold text-slate-900 tabular-nums">${walletBalance.toFixed(2)}</span></span>
+                        <Link href="/dashboard?tab=wallet" className="font-bold text-primary-600 hover:text-primary-500 transition-colors">Add funds →</Link>
+                    </div>
+                )}
+                <p className="mb-6 text-center text-[11px] font-semibold text-slate-400 leading-relaxed">
+                    Protected by AccountStoreOne Escrow — replacement or wallet refund if the delivered credentials don't work.
+                </p>
+
                 {/* Trust Badges */}
                 <TrustBadges fulfilmentType={fulfilment} />
               </div>
@@ -445,6 +607,33 @@ export function ProductDetailsPage({
           </div>
         </div>
       </div>
+
+      {/* Sticky mobile buy bar — price + Buy Now stay one thumb-tap away
+          while the gallery, reviews and details scroll. Desktop keeps the
+          in-panel button only. The spacer keeps the page end clear of the
+          fixed bar. */}
+      {stockCap > 0 && (
+        <>
+          <div className="h-28 lg:hidden" aria-hidden="true" />
+          {/* Floating pill bar (reference design): the tab bar steps
+              aside on product pages, so this bar owns the bottom —
+              Total on the left, Buy Now filling the rest. */}
+          <div className="fixed inset-x-4 bottom-4 z-40 lg:hidden rounded-[1.75rem] border border-white/60 bg-white/90 backdrop-blur-md px-5 py-3.5 shadow-popover">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 shrink-0">
+                <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400 leading-none">Total</div>
+                <div className="font-display text-xl font-bold text-slate-900 leading-tight tabular-nums">${(unitPrice * qty).toFixed(2)}</div>
+              </div>
+              <Link
+                href={`/checkout/${product.id}?quantity=${qty}${activeVariant ? `&variant=${encodeURIComponent(activeVariant.label)}` : ""}`}
+                className="btn-primary flex-1 h-12 rounded-2xl flex items-center justify-center gap-2 text-[12px] font-bold uppercase tracking-widest"
+              >
+                <Zap size={16} fill="currentColor" /> Buy Now
+              </Link>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

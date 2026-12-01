@@ -30,6 +30,12 @@ export interface StoreProduct {
   // Fulfilment types: how this product is delivered + warranty promise.
   fulfilmentType: "instant" | "manual" | "service";
   warrantyDays: number | null;
+  /** REAL review aggregate for this product (visible reviews only),
+   *  computed server-side from the reviews table. Null when the product
+   *  has no reviews — surfaces render no rating rather than invent one.
+   *  Only populated by the server data layer; the legacy client-fetch
+   *  fallback leaves it undefined and cards hide the rating row. */
+  rating?: { count: number; average: number } | null;
 }
 
 export interface StoreCategory {

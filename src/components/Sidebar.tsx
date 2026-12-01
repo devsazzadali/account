@@ -26,9 +26,13 @@ interface StoreStats {
 export function Sidebar({
   aboutEnabled = true,
   aboutTitle = "About the store",
+  band = false,
 }: {
   aboutEnabled?: boolean;
   aboutTitle?: string;
+  /** Band layout (premium mint home): the three cards lay out as a
+   *  full-width row under the catalog instead of a 280px rail. */
+  band?: boolean;
 } = {}) {
   const [stats, setStats] = useState<StoreStats | null>(null);
   const router = useRouter();
@@ -51,7 +55,7 @@ export function Sidebar({
 
   if (!stats) {
     return (
-      <div className="w-full md:w-[280px] shrink-0 space-y-6" aria-hidden>
+      <div className={band ? "w-full grid gap-6 md:grid-cols-3" : "w-full md:w-[280px] shrink-0 space-y-6"} aria-hidden>
         <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card space-y-5">
           <div className="skeleton w-24 h-24 rounded-full mx-auto"></div>
           <div className="skeleton h-5 w-3/4 rounded-lg mx-auto"></div>
@@ -72,9 +76,9 @@ export function Sidebar({
   }
 
   return (
-    <div className="space-y-6 w-full md:w-[280px] shrink-0">
+    <div className={band ? "grid gap-6 md:grid-cols-3 w-full items-stretch" : "space-y-6 w-full md:w-[280px] shrink-0"}>
       {/* Store Profile Card */}
-      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] relative overflow-hidden group shadow-card">
+      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] relative overflow-hidden group shadow-card h-full">
         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary-500 via-emerald-400 to-teal-400 opacity-70 group-hover:opacity-100 transition-opacity duration-500"></div>
         <div className="flex flex-col items-center mb-6">
           <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-primary-100 mb-3 relative group-hover:border-primary-300 transition-colors duration-300 shadow-card ring-4 ring-primary-50">
@@ -148,7 +152,7 @@ export function Sidebar({
 
       {/* Description Card — the "About the store" homepage block (CMS) */}
       {aboutEnabled && (
-        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card">
+        <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card h-full">
           <h3 className="font-display font-semibold text-slate-900 mb-4 border-b border-slate-100 pb-3 flex items-center gap-2">
             {aboutTitle}
           </h3>
@@ -159,7 +163,7 @@ export function Sidebar({
       )}
 
       {/* Buyer protection card */}
-      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card">
+      <div className="bg-white rounded-[1.75rem] p-6 border border-slate-900/[0.07] shadow-card h-full">
         <h3 className="font-display font-semibold text-slate-900 mb-4 border-b border-slate-100 pb-3 flex items-center gap-2">
           Buyer Protection
         </h3>

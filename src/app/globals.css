@@ -25,26 +25,39 @@
      shadows: a tight contact shadow + a soft ambient bloom. Use
      shadow-card on resting cards, shadow-card-hover on lift,
      shadow-panel on large surfaces, shadow-popover on overlays. */
-  --shadow-card: 0 1px 2px rgba(13, 34, 24, 0.05), 0 10px 30px -14px rgba(13, 34, 24, 0.14);
-  --shadow-card-hover: 0 2px 4px rgba(13, 34, 24, 0.05), 0 28px 48px -18px rgba(10, 54, 33, 0.24);
-  --shadow-panel: 0 1px 3px rgba(13, 34, 24, 0.05), 0 20px 44px -18px rgba(13, 34, 24, 0.16);
-  --shadow-popover: 0 6px 12px -4px rgba(13, 34, 24, 0.08), 0 28px 56px -16px rgba(13, 34, 24, 0.26);
-  --shadow-header: 0 1px 2px rgba(13, 34, 24, 0.04), 0 10px 28px -18px rgba(13, 34, 24, 0.18);
-  --shadow-cta: 0 10px 24px -10px rgba(23, 153, 92, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  --shadow-cta-hover: 0 16px 32px -10px rgba(23, 153, 92, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-card: 0 1px 2px rgba(13, 34, 24, 0.05);
+  --shadow-card-hover: 0 4px 14px -6px rgba(13, 34, 24, 0.12);
+  --shadow-panel: 0 1px 3px rgba(13, 34, 24, 0.06);
+  --shadow-popover: 0 12px 32px -12px rgba(13, 34, 24, 0.18);
+  --shadow-header: 0 1px 2px rgba(13, 34, 24, 0.05);
+  --shadow-cta: 0 1px 2px rgba(23, 153, 92, 0.25);
+  --shadow-cta-hover: 0 2px 6px rgba(23, 153, 92, 0.28);
+
+  /* Premium mint pass (2026-12-01, owner-supplied reference design):
+     deeper layered card shadows so large-radius surfaces float on the
+     mint wash instead of sitting flat, plus a soft green glow reserved
+     for the primary CTA. Same token names, richer values — every
+     surface that already used them lifts together. */
+  --shadow-card: 0 1px 2px rgba(13, 34, 24, 0.04), 0 10px 30px -18px rgba(13, 34, 24, 0.16);
+  --shadow-card-hover: 0 2px 4px rgba(13, 34, 24, 0.05), 0 22px 44px -20px rgba(10, 90, 52, 0.28);
+  --shadow-panel: 0 1px 3px rgba(13, 34, 24, 0.05), 0 24px 48px -28px rgba(13, 34, 24, 0.18);
+  --shadow-popover: 0 12px 32px -12px rgba(13, 34, 24, 0.18), 0 32px 64px -32px rgba(10, 90, 52, 0.25);
+  --shadow-cta: 0 1px 2px rgba(10, 90, 52, 0.3), 0 10px 24px -10px rgba(16, 138, 79, 0.55);
+  --shadow-cta-hover: 0 2px 4px rgba(10, 90, 52, 0.3), 0 16px 32px -12px rgba(16, 138, 79, 0.6);
+  --shadow-glow: 0 0 0 5px rgba(29, 191, 115, 0.14), 0 14px 30px -12px rgba(16, 138, 79, 0.55);
 }
 
 body {
   font-family: var(--font-sans);
   color: #1e293b;
   background-color: #f6f9f7;
-  /* Layered ambience: a soft mint bloom at the top of the page and a
-     whisper of teal at the right edge, over the base tint. Fixed so
-     long pages keep the same calm gradient from fold to footer. */
+  /* Layered ambience (premium mint pass): a soft mint bloom washing
+     down from the top of the page and a whisper of teal at the right
+     edge, over the near-white base. Fixed so long pages keep the same
+     calm gradient from fold to footer. */
   background-image:
-    radial-gradient(1100px 480px at 12% -8%, rgba(29, 191, 115, 0.07), transparent 60%),
-    radial-gradient(900px 520px at 105% 0%, rgba(20, 184, 166, 0.05), transparent 55%),
-    linear-gradient(180deg, #f8fbf9 0%, #f3f7f4 100%);
+    radial-gradient(1100px 480px at 85% -120px, rgba(20, 184, 166, 0.1), transparent 65%),
+    linear-gradient(180deg, #e9f9f0 0, #f2faf5 320px, #f7faf8 720px);
   background-attachment: fixed;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -207,15 +220,18 @@ body {
 /* Shared buttons. Padding/radius stay with the call site's utilities;
    these own the fill, ring, lift and disabled behaviour. */
 .btn-primary {
-  background: linear-gradient(135deg, #15824a 0%, #1dbf73 58%, #22c55e 130%);
+  /* Deep-green gradient fill (premium mint pass): emerald at the top
+     settling into the store's deep green, so CTAs read as one solid,
+     tactile object against the pale mint surfaces. */
+  background: linear-gradient(180deg, #17a35f 0%, #0e7a44 100%);
   color: #ffffff;
-  box-shadow: var(--shadow-cta);
+  box-shadow: var(--shadow-cta), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s, filter 0.2s, opacity 0.2s;
 }
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.04);
+  filter: brightness(1.05);
   transform: translateY(-1px);
-  box-shadow: var(--shadow-cta-hover);
+  box-shadow: var(--shadow-glow);
 }
 .btn-primary:active:not(:disabled) {
   transform: translateY(0) scale(0.99);

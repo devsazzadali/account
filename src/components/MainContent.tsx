@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, ThumbsUp, MinusCircle, Zap, Crown, Clock, Star, TrendingUp, Award, Plus, Minus, AlertCircle, ShieldCheck, Check, Briefcase, SlidersHorizontal } from "lucide-react";
+import { Search, ThumbsUp, MinusCircle, Zap, Clock, Star, TrendingUp, Award, Plus, Minus, AlertCircle, Check, Briefcase, SlidersHorizontal } from "lucide-react";
 import { deliveryInfo } from "../lib/fulfilment";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import Link from "next/link";
@@ -21,6 +21,28 @@ interface FeaturedItem {
   /** Real delivery mode from the products table ("instant" | "manual" |
    *  "service") — drives the category view's Delivery Type filter. */
   fulfilmentType?: string;
+  /** Real review aggregate from the reviews table (server data layer
+   *  only). Absent/null → the card renders no rating row at all. */
+  rating?: { count: number; average: number } | null;
+}
+
+/** Star row for a REAL aggregate: filled stars follow the rounded
+ *  average, followed by the average and the review count. Renders
+ *  nothing when there are no reviews — never an invented rating. */
+function RatingRow({ rating, className = "" }: { rating?: { count: number; average: number } | null; className?: string }) {
+  if (!rating || rating.count <= 0) return null;
+  const filled = Math.round(rating.average);
+  return (
+    <div className={`flex items-center gap-1.5 ${className}`} aria-label={`Rated ${rating.average.toFixed(1)} out of 5 from ${rating.count} reviews`}>
+      <span className="flex gap-0.5">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <Star key={i} className={`w-3.5 h-3.5 ${i <= filled ? "text-amber-400 fill-current" : "text-slate-200 fill-current"}`} />
+        ))}
+      </span>
+      <span className="text-[11px] font-bold text-slate-700 tabular-nums">{rating.average.toFixed(1)}</span>
+      <span className="text-[11px] font-medium text-slate-400">({rating.count} {rating.count === 1 ? "review" : "reviews"})</span>
+    </div>
+  );
 }
 
 const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
@@ -43,24 +65,27 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
     return (
     <div
       onClick={handleCardClick}
-      className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-slate-900/[0.07] bg-white shadow-card transition-all duration-300 hover:-translate-y-1 hover:border-primary-500/40 hover:shadow-card-hover cursor-pointer"
+      className="group relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-slate-900/[0.06] bg-white shadow-card transition-all duration-300 hover:-translate-y-1 hover:border-primary-500/40 hover:shadow-card-hover hover:ring-1 hover:ring-primary-500/25 active:scale-[0.99] cursor-pointer"
     >
-      {/* Cover — full-width 16/10 so the card composes at any column
-          width (the old fixed 90px side thumb collapsed the text
-          column in narrow grids, e.g. tablet with the sidebar). */}
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 shrink-0">
+      {/* Cover — inset on a soft mint mat (reference design): the
+          artwork floats inside the card on rounded corners instead of
+          bleeding to the edges. 16/10 so the card composes at any
+          column width. */}
+      <div className="p-2.5 pb-0 shrink-0">
+        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.25rem] bg-gradient-to-br from-primary-50 to-teal-50 ring-1 ring-slate-900/[0.04]">
          <img
             src={item.image || "https://picsum.photos/seed/default/400/225"}
             alt={item.title}
             loading="lazy"
             className="h-full w-full object-cover transform transition-transform duration-700 group-hover:scale-[1.06]"
          />
-         <div className="absolute inset-0 bg-gradient-to-t from-slate-900/[0.16] via-transparent to-white/[0.06] pointer-events-none"></div>
+
          {item.badge && (
-            <div className="absolute top-3 right-3 bg-gradient-to-r from-primary-600 to-teal-500 text-white text-[9px] px-2.5 py-1 font-bold shadow-lg ring-1 ring-white/40 backdrop-blur z-10 rounded-full uppercase tracking-wider">
+            <div className="absolute top-3 right-3 bg-primary-600 text-white text-[9px] px-2.5 py-1 font-bold shadow-lg ring-1 ring-white/40 backdrop-blur z-10 rounded-full uppercase tracking-wider">
                 {item.badge}
             </div>
          )}
+        </div>
       </div>
 
       {/* Content — compact rhythm: the card's job is to be scanned in a
@@ -74,6 +99,9 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
         <h3 className="text-[13px] sm:text-sm font-display font-semibold text-slate-900 line-clamp-2 group-hover:text-primary-700 transition-colors leading-snug" title={item.title}>
           {item.title}
         </h3>
+        {/* Real review aggregate (reviews table) — the row exists only
+            when buyers have actually reviewed this product. */}
+        <RatingRow rating={item.rating} className="mt-1.5" />
         {/* F-27: delivery badges derive from the product's REAL
             fulfilmentType — a manual/service product is never
             labelled "Instant"/"Auto" (and vice versa). */}
@@ -105,19 +133,6 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
               </span>
             );
           })()}
-        </div>
-
-        <div className="mt-2.5 flex items-center gap-2 bg-gradient-to-r from-slate-50 to-white rounded-lg px-2 py-1.5 border border-slate-900/[0.06]">
-            <div className="shrink-0">
-                <div className="w-6 h-6 rounded-full bg-gradient-to-br from-primary-600 to-teal-500 flex items-center justify-center">
-                    <Crown className="w-3 h-3 text-white" />
-                </div>
-            </div>
-            <div className="flex flex-col min-w-0">
-                <span className="text-[8px] text-slate-400 uppercase tracking-wider leading-tight">Sold by</span>
-                <span className="text-[11px] text-slate-900 font-semibold truncate leading-tight">Account Store One</span>
-            </div>
-            <ShieldCheck className="w-3.5 h-3.5 text-primary-500 shrink-0 ml-auto" />
         </div>
 
         {/* Price leads the row now (label stacked over the figure, the
@@ -240,6 +255,7 @@ function toFeaturedItem(p: StoreProduct): FeaturedItem {
     category: p.category ?? undefined,
     stock: p.stock,
     fulfilmentType: p.fulfilmentType,
+    rating: p.rating ?? null,
   };
 }
 
@@ -258,6 +274,7 @@ function toUiReview(r: StoreReview) {
     buyer: r.username ?? "Anonymous",
     text: r.comment ?? "",
     date: r.createdAt.slice(0, 10),
+    rating: r.rating,
     type: r.rating >= 4 ? "positive" : "negative",
   };
 }
@@ -332,6 +349,7 @@ export function MainContent({
                 buyer: r.username || "Anonymous",
                 text: r.comment || "",
                 date: (r.created_at || "").slice(0, 10),
+                rating: typeof r.rating === "number" ? r.rating : 0,
                 type: r.rating >= 4 ? "positive" : "negative",
             })));
         } catch (err: any) {
@@ -485,6 +503,36 @@ export function MainContent({
     setSelectedCategory(categoryName);
   };
 
+  // Category pill row (reference design): real categories from the DB
+  // with their real product counts, horizontally scrollable; the
+  // active pill is the deep-green fill. Rendered above the catalog on
+  // the home view and above the results in a category view, so
+  // switching categories never needs the old underline tab row.
+  const categoryPills = (
+    <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-hide" role="tablist" aria-label="Categories">
+      {["All", ...categories.map((c: any) => c.name as string)].map((name) => {
+        const active = selectedCategory === name;
+        const count = name === "All" ? allProducts.length : categoryCounts.get(name) ?? 0;
+        return (
+          <button
+            key={name}
+            role="tab"
+            aria-selected={active}
+            onClick={() => handleCategoryClick(name)}
+            className={`shrink-0 min-h-[40px] px-4 py-2 rounded-full text-[13px] font-semibold whitespace-nowrap border transition-all duration-300 active:scale-95 ${
+              active
+                ? "bg-gradient-to-b from-primary-500 to-primary-700 text-white border-transparent shadow-cta"
+                : "bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:text-primary-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            }`}
+          >
+            {name}
+            <span className={`ml-1.5 text-[11px] font-bold ${active ? "text-white/70" : "text-slate-300"}`}>{count}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="flex-1 min-w-0 flex flex-col">
       {/* Search Results (homepage sections render below in CMS order) */}
@@ -512,7 +560,7 @@ export function MainContent({
              </div>
              <div className="flex items-center justify-between mb-8 pb-4 border-b border-slate-200">
                 <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 shadow-cta">
+                    <div className="p-2.5 rounded-xl bg-primary-600">
                         <Search className="w-5 h-5 text-white" />
                     </div>
                     <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight">Search <span className="text-primary-600">Results</span></h2>
@@ -531,7 +579,7 @@ export function MainContent({
                     <p className="text-slate-500 text-sm max-w-xs mx-auto">Try checking your spelling or using more general keywords to find what you're looking for.</p>
                 </div>
              ) : (
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5">
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
                     {products.map((item) => (
                         <ProductCard key={item.id} item={item} />
                     ))}
@@ -540,6 +588,11 @@ export function MainContent({
           </motion.div>
       ) : null}
       </AnimatePresence>
+
+      {/* Category pills — home view navigation (real categories). */}
+      {!searchQuery && selectedCategory === 'All' && (
+        <div className="mb-8" style={{ order: 0 }}>{categoryPills}</div>
+      )}
 
       {/* Featured List — homepage section (CMS: visibility, title, order) */}
       {!searchQuery && selectedCategory === 'All' && sections.featured.enabled && (
@@ -551,12 +604,12 @@ export function MainContent({
           >
             <div className="mb-12">
                 <div className="flex items-center gap-3 mb-6">
-                    <div className="p-2.5 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 shadow-cta">
+                    <div className="p-2.5 rounded-xl bg-primary-600">
                         <TrendingUp className="w-5 h-5 text-white" />
                     </div>
                     <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.featured.title} accentClassName="text-primary-600" /></h2>
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5">
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
                 {featuredItems.map((item) => (
                     <ProductCard key={item.id} item={item} />
                 ))}
@@ -580,7 +633,7 @@ export function MainContent({
                     </div>
                     <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.trending.title} accentClassName="text-teal-600" /></h2>
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5">
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
                 {trendingItems.map((item) => (
                     <ProductCard key={item.id} item={item} />
                 ))}
@@ -600,23 +653,16 @@ export function MainContent({
           {selectedCategory === 'All' ? (
             <>
                 <div className="flex items-center gap-3 mb-8">
-                    <div className="p-2.5 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 shadow-cta">
+                    <div className="p-2.5 rounded-xl bg-primary-600">
                         <Award className="w-5 h-5 text-white" />
                     </div>
                     <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.categories.title} accentClassName="text-primary-600" /></h2>
                 </div>
 
-                <div className="flex gap-6 overflow-x-auto pb-4 mb-8 border-b border-slate-100 scrollbar-hide">
-                    {['Accounts', 'Items', 'Money', 'Boosting', 'Video Games', 'Top Up'].map((tab) => (
-                        <button
-                            key={tab}
-                            onClick={() => handleCategoryClick(tab === 'Accounts' ? 'All' : tab === 'Top Up' ? 'Game Top Up' : tab)}
-                            className={`${tab === 'Accounts' ? 'text-primary-600 border-b-2 border-primary-600' : 'text-slate-400 hover:text-slate-900'} py-3 px-2 min-h-[44px] text-sm font-semibold whitespace-nowrap transition-all duration-300`}
-                        >
-                            {tab} {tab === 'Accounts' && <span className="ml-1 opacity-50">({allProducts.length})</span>}
-                        </button>
-                    ))}
-                </div>
+                {/* The old underline tab row ('Accounts / Items / Money /
+                    Boosting / …') named categories that mostly do not
+                    exist in the catalog — category navigation is the
+                    real pill row above the catalog now. */}
 
                 {/* F-06: bound to the same SearchContext the header
                     modal drives, so this box and the modal behave
@@ -668,8 +714,8 @@ export function MainContent({
                                     <TrendingUp className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                                 </button>
                             </div>
-                            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5">
-                                {catProducts.slice(0, 3).map((item) => (
+                            <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
+                                {catProducts.slice(0, 4).map((item) => (
                                     <ProductCard key={item.id} item={item} />
                                 ))}
                             </div>
@@ -679,6 +725,8 @@ export function MainContent({
             </>
         ) : (
             <div className="flex flex-col gap-6">
+                {/* Category pills — switch categories without going back. */}
+                {categoryPills}
                 {/* Results header — full width, so on mobile the products
                     lead and the filters collapse behind the Filters
                     button instead of filling the first screen. */}
@@ -791,14 +839,14 @@ export function MainContent({
                         "SUBS…" — and read as broken). Both options now
                         fit side by side at 360px; the active pill is a
                         raised white thumb on a slate track. */}
-                    <div className="flex p-1 gap-1 mb-8 bg-slate-100/90 shadow-[inset_0_1px_3px_rgba(15,23,42,0.06)] border border-slate-900/[0.05] rounded-2xl overflow-x-auto scrollbar-hide">
+                    <div className="flex p-1 gap-1 mb-8 bg-primary-50/80 shadow-[inset_0_1px_3px_rgba(13,34,24,0.06)] border border-primary-100 rounded-2xl overflow-x-auto scrollbar-hide">
                          <button
                             type="button"
                             onClick={() => setKindTab("accounts")}
                             aria-pressed={kindTab === "accounts"}
                             className={`flex-1 min-h-[44px] px-3 sm:px-6 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-widest whitespace-nowrap transition-all duration-300 ${
                                 kindTab === "accounts"
-                                    ? "bg-white text-primary-700 shadow-sm"
+                                    ? "bg-white text-primary-700 shadow-card ring-1 ring-primary-100"
                                     : "text-slate-500 hover:text-slate-900"
                             }`}
                          >
@@ -810,7 +858,7 @@ export function MainContent({
                             aria-pressed={kindTab === "subscriptions"}
                             className={`flex-1 min-h-[44px] px-3 sm:px-6 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-widest whitespace-nowrap transition-all duration-300 ${
                                 kindTab === "subscriptions"
-                                    ? "bg-white text-primary-700 shadow-sm"
+                                    ? "bg-white text-primary-700 shadow-card ring-1 ring-primary-100"
                                     : "text-slate-500 hover:text-slate-900"
                             }`}
                          >
@@ -854,7 +902,7 @@ export function MainContent({
       <div className="bg-white rounded-[1.75rem] border border-slate-900/[0.07] p-4 sm:p-6 lg:p-8 mb-12 shadow-panel" style={{ order: orderOf("reviews") }}>
         <div className="flex justify-between items-center mb-10">
             <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 shadow-cta">
+                <div className="p-2.5 rounded-xl bg-primary-600">
                     <Star className="w-5 h-5 text-primary-600 fill-current" />
                 </div>
                 <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.reviews.title} accentClassName="text-primary-600" /></h2>
@@ -898,9 +946,12 @@ export function MainContent({
                                 <span className="text-[9px] text-slate-400 uppercase tracking-widest font-bold">Verified Buyer</span>
                             </div>
                         </div>
+                        {/* The review's OWN rating from the reviews
+                            table (this row used to paint five stars on
+                            every review regardless of its score). */}
                         <div className="flex gap-0.5">
                             {[1,2,3,4,5].map(i => (
-                                <Star key={i} className="w-3 h-3 text-primary-500 fill-current" />
+                                <Star key={i} className={`w-3 h-3 ${i <= (review.rating ?? 0) ? "text-amber-400 fill-current" : "text-slate-200 fill-current"}`} />
                             ))}
                         </div>
                     </div>

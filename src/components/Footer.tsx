@@ -17,7 +17,7 @@ export function Footer({
   };
 
   return (
-    <footer className="bg-[linear-gradient(180deg,#ffffff_0%,#f4f8f5_100%)] text-slate-900 pt-12 md:pt-20 pb-10 relative overflow-hidden border-t border-slate-900/[0.07]">
+    <footer className="bg-[linear-gradient(180deg,#ffffff_0%,#eef7f1_100%)] text-slate-900 pt-12 md:pt-20 pb-10 relative overflow-hidden border-t border-slate-900/[0.07]">
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[1000px] h-[300px] bg-primary-600/5 blur-[120px] rounded-full pointer-events-none"></div>
 
       <div className="container mx-auto px-4 max-w-7xl relative z-10">
@@ -49,9 +49,15 @@ export function Footer({
             </p>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 flex items-center gap-3 text-xs text-slate-600 shadow-sm">
-            <ShieldCheck className="w-4 h-4 text-primary-600" />
-            <span className="font-medium">Escrow Buyer Protection on every order</span>
+          <div className="flex flex-wrap gap-2.5">
+            <div className="bg-white border border-primary-100 rounded-full px-4 py-2 flex items-center gap-2.5 text-xs text-slate-600 shadow-card">
+              <Zap className="w-4 h-4 text-primary-600" />
+              <span className="font-medium">Instant delivery on instant items</span>
+            </div>
+            <div className="bg-white border border-primary-100 rounded-full px-4 py-2 flex items-center gap-2.5 text-xs text-slate-600 shadow-card">
+              <ShieldCheck className="w-4 h-4 text-primary-600" />
+              <span className="font-medium">Escrow Buyer Protection on every order</span>
+            </div>
           </div>
         </div>
 
@@ -116,7 +122,7 @@ export function Footer({
 
       <button
         onClick={scrollToTop}
-        className="fixed bottom-24 right-4 sm:right-6 md:bottom-10 md:right-10 w-11 h-11 sm:w-14 sm:h-14 bg-primary-600 text-white rounded-2xl shadow-2xl hover:scale-110 active:scale-95 transition-all duration-300 z-50 flex items-center justify-center group"
+        className="fixed bottom-24 right-4 sm:right-6 md:bottom-10 md:right-10 w-11 h-11 sm:w-14 sm:h-14 bg-gradient-to-br from-primary-500 to-primary-700 text-white rounded-2xl shadow-cta hover:shadow-glow hover:scale-110 active:scale-95 transition-all duration-300 z-50 flex items-center justify-center group"
       >
         <ArrowUp className="w-6 h-6 group-hover:-translate-y-1 transition-transform" />
       </button>

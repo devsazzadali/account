@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProductDetailsPage } from "@/src/screens/ProductDetailsPage";
 import { JsonLd } from "@/src/components/seo/JsonLd";
-import { getProductById, getProductRating } from "@/src/lib/store-data";
+import { getProductById, getProductRating, getCategoryFaqs } from "@/src/lib/store-data";
 import { productJsonLd, breadcrumbJsonLd, OG_IMAGE } from "@/src/lib/seo";
 
 // Product data must be fresh (stock/price) — render per request.
@@ -63,6 +63,7 @@ export default async function ProductPage({ params }: Props) {
   if (!product) notFound();
 
   const rating = await getProductRating(product.id);
+  const faqs = await getCategoryFaqs(product.category);
 
   const crumbs: { name: string; path: string }[] = [
     { name: "Marketplace", path: "/" },
@@ -111,6 +112,8 @@ export default async function ProductPage({ params }: Props) {
           fulfilmentType: product.fulfilmentType,
           warrantyDays: product.warrantyDays,
         }}
+        rating={rating.count > 0 ? rating : null}
+        faqs={faqs}
       />
     </>
   );

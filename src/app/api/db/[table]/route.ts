@@ -518,6 +518,20 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
 
     if (method === "PATCH") {
       const body = convertInput((await req.json()) as Row, TABLES[table].model);
+      // ASO QA 2026-11-29 finding #3 (High): a manager could PATCH any
+      // order field (totalPrice, status, paymentStatus, stripeSessionId…)
+      // through this generic endpoint. Manager scope is order-management
+      // only — the one order write they keep is internal remarks
+      // (AdminOrderDetails saves { internal_remarks } here). Strip every
+      // other order field for managers; a PATCH carrying no allowed field
+      // is rejected instead of silently no-op'ing.
+      if (table === "orders" && ctx.isManager) {
+        const remarks = body.internalRemarks;
+        for (const k of Object.keys(body)) delete body[k];
+        if (remarks === undefined)
+          return fail("Managers can only update internal remarks on orders", 403);
+        body.internalRemarks = remarks;
+      }
       // Fix Round 6: same server-side expiry computation on update —
       // this is also what makes the hub's bulk "Extend" work: PATCHing
       // the duration renews the listing from now.
@@ -579,8 +593,16 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
 
     return fail("Method not allowed", 405);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Database operation failed";
-    return fail(message, 500);
+    // Never leak raw Prisma dumps (schema internals + long validation
+    // stacks) to clients — map the common cases to clean errors.
+    const e = err as { code?: string; name?: string };
+    if (e?.name === "PrismaClientValidationError") {
+      return fail("Invalid or missing fields in the request", 400);
+    }
+    if (e?.code === "P2002") return fail("A record with this value already exists", 409);
+    if (e?.code === "P2025") return fail("Record not found", 404);
+    if (e?.code === "P2003") return fail("This record is still referenced by other data", 409);
+    return fail("Database operation failed", 500);
   }
 }
 

@@ -9,7 +9,7 @@ import { LiveSupportWidget } from "@/src/components/LiveSupportWidget";
 import { SearchProvider, useSearch } from "@/src/components/SearchContext";
 import type { StorefrontSettings } from "@/src/lib/store-types";
 import Link from "next/link";
-import { Home, Search, ShoppingBag, User as UserIcon } from "lucide-react";
+import { Home, ShoppingBag, Wallet, User as UserIcon } from "lucide-react";
 
 function LayoutContent({
   children,
@@ -20,7 +20,7 @@ function LayoutContent({
 }) {
   const { setSearchQuery } = useSearch();
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 pb-20 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#eafaf1_0%,#f3faf6_280px,#f7faf8_640px)] pb-20 md:pb-0">
       <AnnouncementBar announcement={cms.announcement} />
       <Header onSearch={setSearchQuery} brand={cms.brand} />
       <main className="flex-1">
@@ -49,36 +49,43 @@ export function StoreChrome({
 
 function MobileTabBar() {
   const pathname = usePathname();
-  // The dashboard's Orders tab lives at /dashboard?tab=orders — the
-  // bare pathname can't tell it apart from the dashboard home, so read
-  // the query once per navigation and derive ONE active tab for the
-  // whole bar (previously Store and Explore could light up together,
-  // and Orders never lit at all).
+  // The dashboard's tabs live at /dashboard?tab=… — the bare pathname
+  // can't tell them apart, so read the query once per navigation and
+  // derive ONE active tab for the whole bar.
   const [search, setSearch] = React.useState("");
   React.useEffect(() => {
     setSearch(window.location.search);
   }, [pathname]);
+
+  // Product and checkout pages own the bottom of the screen with their
+  // sticky Total + Buy Now bar (reference design) — the tab bar steps
+  // aside there instead of stacking on top of it.
+  if (pathname?.startsWith("/product/") || pathname?.startsWith("/checkout/")) {
+    return null;
+  }
+
   const onOrders = pathname === "/dashboard" && search.includes("tab=orders");
-  const active: "store" | "orders" | "account" | null =
-    pathname === "/" ? "store" : onOrders ? "orders" : pathname === "/dashboard" ? "account" : null;
+  const onWallet = pathname === "/dashboard" && search.includes("tab=wallet");
+  const active: "home" | "orders" | "wallet" | "profile" | null =
+    pathname === "/"
+      ? "home"
+      : onOrders
+        ? "orders"
+        : onWallet
+          ? "wallet"
+          : pathname === "/dashboard"
+            ? "profile"
+            : null;
 
   return (
     <div
       onClick={() => window.setTimeout(() => setSearch(window.location.search), 60)}
-      className="md:hidden fixed bottom-4 left-4 right-4 ios-glass border border-white/20 ios-rounded px-3 py-2 flex justify-between items-center z-[100] pb-safe-area shadow-[0_8px_32px_rgba(0,0,0,0.1)]"
+      className="md:hidden fixed bottom-4 left-4 right-4 ios-glass border border-white/60 ios-rounded px-3 py-2 flex justify-between items-center z-[100] pb-safe-area shadow-popover"
     >
-        <TabItem href="/" icon={<Home size={22} />} label="Store" isActive={active === "store"} />
-        {/* Explore is an ACTION, not a place: it opens the same search
-            modal as the header icon (the Header listens for this event).
-            It used to link to "/" like Store, so on the home page both
-            tabs lit up green at once. */}
-        <TabAction
-          onClick={() => window.dispatchEvent(new CustomEvent("aso:open-search"))}
-          icon={<Search size={22} />}
-          label="Explore"
-        />
+        <TabItem href="/" icon={<Home size={22} />} label="Home" isActive={active === "home"} />
         <TabItem href="/dashboard?tab=orders" icon={<ShoppingBag size={22} />} label="Orders" isActive={active === "orders"} />
-        <TabItem href="/dashboard" icon={<UserIcon size={22} />} label="Account" isActive={active === "account"} />
+        <TabItem href="/dashboard?tab=wallet" icon={<Wallet size={22} />} label="Wallet" isActive={active === "wallet"} />
+        <TabItem href="/dashboard" icon={<UserIcon size={22} />} label="Profile" isActive={active === "profile"} />
     </div>
   );
 }
@@ -97,11 +104,4 @@ function TabItem({ href, icon, label, isActive }: { href: string, icon: React.Re
     );
 }
 
-function TabAction({ onClick, icon, label }: { onClick: () => void, icon: React.ReactNode, label: string }) {
-    return (
-        <button type="button" onClick={onClick} aria-label="Explore — open search" className={`${tabBase} ${tabIdle}`}>
-            {icon}
-            <span className="text-[10px] font-bold uppercase tracking-tight">{label}</span>
-        </button>
-    );
-}
+

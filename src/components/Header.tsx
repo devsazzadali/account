@@ -218,8 +218,8 @@ export function Header({
                 className="w-9 h-9 rounded-lg object-cover border border-primary-500/20"
               />
             ) : (
-              <span className="bg-primary-500/10 p-1.5 rounded-lg border border-primary-500/20 group-hover:bg-primary-500/20 transition-colors">
-                 <Crown className="w-5 h-5 text-primary-600" />
+              <span className="bg-gradient-to-br from-primary-500 to-teal-600 p-2 rounded-xl shadow-cta group-hover:shadow-glow transition-shadow">
+                 <Store className="w-5 h-5 text-white" />
               </span>
             )}
             <span className="font-display font-bold text-xl tracking-tight text-slate-900 group-hover:text-primary-600 transition-colors">
@@ -231,6 +231,18 @@ export function Header({
             </span>
           </Link>
         </div>
+
+        {/* Desktop nav — the reference header's text links. Only links
+            with a real destination: Marketplace (the store home),
+            My Account (the dashboard, or login when signed out) and
+            Help (the FAQ page). There is no standalone Categories
+            route — categories live on the home page — so no link is
+            faked for it. */}
+        <nav className="hidden xl:flex items-center gap-1 shrink-0 ml-2" aria-label="Store">
+          <Link href="/" className="px-3 py-2 text-sm font-semibold text-slate-900 border-b-2 border-primary-600">Marketplace</Link>
+          <Link href={user ? "/dashboard" : "/login"} className="px-3 py-2 text-sm font-semibold text-slate-500 hover:text-slate-900 border-b-2 border-transparent transition-colors">My Account</Link>
+          <Link href="/faq" className="px-3 py-2 text-sm font-semibold text-slate-500 hover:text-slate-900 border-b-2 border-transparent transition-colors">Help</Link>
+        </nav>
 
         {/* Search Bar — opens modal */}
         <button
@@ -324,7 +336,7 @@ export function Header({
                                 {profile?.role === "admin" ? "Systems Admin" : profile?.is_premium ? "Premium Member" : "Standard Tier"}
                             </div>
                         </div>
-                        <div className={`w-10 h-10 rounded-xl ${profile?.is_premium ? 'bg-gradient-to-br from-amber-400 to-orange-600 shadow-amber-500/30' : 'bg-gradient-to-br from-primary-500 to-teal-500 shadow-primary-500/20'} flex items-center justify-center text-white font-black shadow-lg border-2 border-white ring-2 ring-transparent group-hover:ring-primary-500/30 transition-all`}>
+                        <div className={`w-10 h-10 rounded-xl ${profile?.is_premium ? 'bg-amber-500' : 'bg-primary-600'} flex items-center justify-center text-white font-black shadow-lg border-2 border-white ring-2 ring-transparent group-hover:ring-primary-500/30 transition-all`}>
                         {(profile?.username || user.email).charAt(0).toUpperCase()}
                         </div>
                     </button>
@@ -333,7 +345,7 @@ export function Header({
                     <div className={`absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl border border-slate-900/[0.07] transition-all duration-300 z-50 transform origin-top-right overflow-hidden shadow-popover ${menuOpen ? "opacity-100 visible translate-y-0" : "opacity-0 invisible translate-y-2 pointer-events-none"}`}>
                         <div className={`p-5 border-b border-slate-100 ${profile?.is_premium ? 'bg-amber-50/50' : 'bg-slate-50/50'}`}>
                             <div className="flex items-center gap-4">
-                                <div className={`w-12 h-12 rounded-2xl ${profile?.is_premium ? 'bg-gradient-to-br from-amber-400 to-orange-600 shadow-amber-500/20' : 'bg-gradient-to-br from-primary-500 to-teal-500 shadow-primary-500/20'} flex items-center justify-center text-white font-black text-xl shadow-lg border-2 border-white`}>
+                                <div className={`w-12 h-12 rounded-2xl ${profile?.is_premium ? 'bg-amber-500' : 'bg-primary-600'} flex items-center justify-center text-white font-black text-xl shadow-lg border-2 border-white`}>
                                 {(profile?.username || user.email).charAt(0).toUpperCase()}
                                 </div>
                                 <div className="flex-1 overflow-hidden">
@@ -414,6 +426,21 @@ export function Header({
             {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
         </div>
+      </div>
+      {/* Mobile search band — the reference design's mint header block:
+          below the logo row, a soft mint→teal gradient carries a white
+          search pill that opens the same search modal. Desktop keeps
+          its inline search bar instead. */}
+      <div className="lg:hidden bg-gradient-to-r from-primary-100 via-emerald-50 to-teal-100/80 px-4 pb-3.5 pt-1">
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          aria-label="Search digital accounts"
+          className="w-full flex items-center gap-3 bg-white rounded-2xl pl-4 pr-4 py-3 text-sm text-slate-400 shadow-card border border-white text-left active:scale-[0.99] transition-transform"
+        >
+          <Search className="w-4.5 h-4.5 text-primary-600 shrink-0" />
+          <span className="font-medium">Search digital accounts…</span>
+        </button>
       </div>
       {mobileOpen && (
         <nav className="md:hidden border-t border-slate-100 bg-white px-4 py-2 flex flex-col">

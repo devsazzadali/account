@@ -30,7 +30,8 @@ const notExpired = () => ({
 function toStoreProduct(
   row: NonNullable<ProductRow>,
   schema: { key: string; label: string }[] = [],
-  acquisitions = 0
+  acquisitions = 0,
+  rating: { count: number; average: number } | null = null
 ): StoreProduct {
   const rawSpecs =
     row.specs && typeof row.specs === "object" && !Array.isArray(row.specs)
@@ -61,7 +62,36 @@ function toStoreProduct(
       : [],
     fulfilmentType: row.fulfilmentType,
     warrantyDays: row.warrantyDays,
+    rating,
   };
+}
+
+/** Real per-product review aggregates (visible reviews only) for a set
+ *  of product ids — one grouped query for the whole listing, so cards
+ *  can show a rating that comes from the reviews table and nothing
+ *  else. Products without reviews are absent from the map. */
+async function ratingsForProducts(
+  ids: string[],
+): Promise<Map<string, { count: number; average: number }>> {
+  const map = new Map<string, { count: number; average: number }>();
+  if (ids.length === 0) return map;
+  try {
+    const rows = await prisma.review.groupBy({
+      by: ["productId"],
+      where: { productId: { in: ids }, isHidden: false },
+      _count: true,
+      _avg: { rating: true },
+    });
+    for (const r of rows) {
+      if (r.productId) {
+        map.set(r.productId, { count: r._count, average: r._avg.rating ?? 0 });
+      }
+    }
+  } catch {
+    // Ratings are decoration on real data — if the aggregate fails the
+    // listing still renders, just without rating rows.
+  }
+  return map;
 }
 
 async function schemaForCategory(name: string | null) {
@@ -94,8 +124,9 @@ export async function getHomeData(limit = 30): Promise<HomeData> {
         take: 6,
       }),
     ]);
+    const ratings = await ratingsForProducts(products.map((p) => p.id));
     return {
-      products: products.map((p) => toStoreProduct(p)),
+      products: products.map((p) => toStoreProduct(p, [], 0, ratings.get(p.id) ?? null)),
       categories: categories.map(
         (c): StoreCategory => ({ id: c.id, name: c.name, slug: c.slug }),
       ),
@@ -145,7 +176,13 @@ export const getProductById = cache(async function getProductById(
     } catch {
       acquisitions = 0;
     }
-    return toStoreProduct(row, await schemaForCategory(row.category), acquisitions);
+    const ratings = await ratingsForProducts([id]);
+    return toStoreProduct(
+      row,
+      await schemaForCategory(row.category),
+      acquisitions,
+      ratings.get(id) ?? null,
+    );
   } catch (err) {
     // e.g. a malformed (non-uuid) id makes Postgres reject the query —
     // treat any failure as "not found" for rendering purposes.
@@ -170,6 +207,28 @@ export const getProductRating = cache(async function getProductRating(
     return { count: 0, average: 0 };
   }
 });
+
+/** FAQ entries an admin has stored on the product's category
+ *  (categories.faq_data: [{ q, a }] / [{ question, answer }]). The
+ *  product page renders its FAQ tab only when this returns entries —
+ *  with none stored, there is no tab rather than invented questions. */
+export async function getCategoryFaqs(
+  categoryName: string | null,
+): Promise<{ q: string; a: string }[]> {
+  if (!categoryName) return [];
+  try {
+    const cat = await prisma.category.findFirst({ where: { name: categoryName } });
+    if (!Array.isArray(cat?.faqData)) return [];
+    return (cat.faqData as Record<string, unknown>[])
+      .map((f) => ({
+        q: String(f?.q ?? f?.question ?? "").trim(),
+        a: String(f?.a ?? f?.answer ?? "").trim(),
+      }))
+      .filter((f) => f.q && f.a);
+  } catch {
+    return [];
+  }
+}
 
 /** All product ids + timestamps, for the sitemap. Empty on any failure. */
 export async function getSitemapProducts(): Promise<

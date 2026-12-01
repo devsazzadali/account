@@ -31,33 +31,34 @@ export function StorePage({
       {/* Shown only while the admin has the store hidden (Hide Shop) */}
       <StoreClosedBanner />
 
-      {/* Main Content Container */}
-      <div className="container mx-auto px-4 max-w-7xl relative">
-           <div className="flex flex-col md:flex-row gap-6">
-               {/* Sidebar - Overlaps Banner on Desktop - Only visible on Home (All Categories) */}
-               {selectedCategory === 'All' && !searchQuery && (
-                   <div className={`order-2 md:order-none w-full md:w-[280px] shrink-0 relative z-30 ${cms.hero.enabled ? "md:-mt-20" : "md:mt-8"}`}>
-                       <Sidebar
-                         aboutEnabled={cms.sections.about.enabled}
-                         aboutTitle={cms.sections.about.title}
-                       />
-                   </div>
-               )}
-               
-               {/* Main Content — leads on mobile (products first, the
-                   store profile follows); desktop order unchanged. */}
-               <div className={`order-1 md:order-none flex-1 min-w-0 pt-8`}>
-                   <MainContent
-                    selectedCategory={selectedCategory}
-                    setSelectedCategory={setSelectedCategory}
-                    initialProducts={initialData?.products}
-                    initialCategories={initialData?.categories}
-                    initialReviews={initialData?.reviews}
-                    sections={cms.sections}
-                    sectionOrder={cms.sectionOrder}
-                   />
-               </div>
-           </div>
+      {/* Main Content Container — full width (premium mint design):
+          the catalog leads edge-to-edge like the reference layout;
+          the store profile that used to sit in a left rail now closes
+          the home as a full-width band under the catalog. */}
+      <div id="store-results" className="container mx-auto px-4 max-w-7xl relative scroll-mt-24">
+        <div className="pt-8">
+          <MainContent
+            selectedCategory={selectedCategory}
+            setSelectedCategory={setSelectedCategory}
+            initialProducts={initialData?.products}
+            initialCategories={initialData?.categories}
+            initialReviews={initialData?.reviews}
+            sections={cms.sections}
+            sectionOrder={cms.sectionOrder}
+          />
+        </div>
+
+        {/* Store profile band — Home (All Categories) only, same real
+            /api/store/stats content as before, laid out as a row. */}
+        {selectedCategory === 'All' && !searchQuery && (
+          <div className="pb-12">
+            <Sidebar
+              band
+              aboutEnabled={cms.sections.about.enabled}
+              aboutTitle={cms.sections.about.title}
+            />
+          </div>
+        )}
       </div>
 
       {/* Real-time Activity Feed — shows only real, payment-verified orders */}
