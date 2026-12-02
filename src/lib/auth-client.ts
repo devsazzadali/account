@@ -193,7 +193,11 @@ export const auth = {
 
   async resetPasswordForEmail(email: string, opts?: { redirectTo?: string }): Promise<{ error: { message: string } | null }> {
     const redirectTo = opts?.redirectTo || `${window.location.origin}/reset-password`;
-    const { json, res } = await post("forget-password", { email, redirectTo });
+    // Neon Auth (Managed Better Auth) retired the "forget-password"
+    // endpoint name — it now answers 404; the live endpoint is
+    // "request-password-reset" (verified 2026-12-02: forget-password →
+    // 404, request-password-reset → 200 + reset token issued).
+    const { json, res } = await post("request-password-reset", { email, redirectTo });
     if (!res.ok) return { error: { message: errMessage(json, "Could not send reset email") } };
     return { error: null };
   },

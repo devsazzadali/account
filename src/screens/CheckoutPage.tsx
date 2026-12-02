@@ -10,6 +10,12 @@
 //       keys the option is shown as unavailable, never faked.
 //   2b. Wallet rail: balance is debited in the same transaction; the
 //       order is paid immediately and auto-delivery runs.
+//   2c. Free orders (owner order 2026-12-02): when the payable total
+//       computes to exactly $0 — a $0 product, or a coupon covering the
+//       full subtotal (the service fee is not charged in that case) —
+//       NO payment UI is shown at all: no card, no wallet requirement.
+//       The server settles the order as paid inside createOrder and
+//       delivery/escrow proceed exactly like a paid order.
 // This is an international store (owner ruling 2026-11-01): card +
 // wallet ONLY — there is no manual/mobile-money rail.
 // An unpaid order NEVER displays as paid anywhere in the app.
@@ -19,7 +25,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   ShieldCheck, CreditCard, Lock, CheckCircle, Wallet,
   ArrowLeft, Shield, AlertCircle, ChevronRight, Loader2,
-  Package, Mail, CheckCheck, Clock
+  Package, Mail, CheckCheck, Clock, Gift
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { auth } from "../lib/auth-client";
@@ -71,6 +77,7 @@ export function CheckoutPage() {
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
   const [paidViaWallet, setPaidViaWallet] = useState(false);
+  const [placedFree, setPlacedFree] = useState(false);
   // Coupon (P5): applied only after server-side validation.
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
@@ -129,7 +136,15 @@ export function CheckoutPage() {
   const stockCap = activeVariant && activeVariant.stock != null ? Number(activeVariant.stock) : (product?.stock || 0);
   const subtotal = unitPrice * qty;
   const discount = appliedCoupon?.discount || 0;
-  const total = Math.max(0, subtotal - discount) + serviceFee;
+  // Free orders (owner order 2026-12-02): the service fee applies only
+  // when something is payable for the merchandise itself. A $0 product,
+  // or a coupon covering the full subtotal, totals exactly $0.00 — and
+  // checkout must then ask for NO payment at all (no card, no wallet
+  // balance). Mirrors the server rule in createOrder.
+  const merchandiseTotal = Math.max(0, subtotal - discount);
+  const effectiveFee = merchandiseTotal > 0 ? serviceFee : 0;
+  const total = merchandiseTotal + effectiveFee;
+  const isFree = total === 0;
   const storeClosed = payConfig?.store_open === false;
   const outOfStock = !product || stockCap <= 0 || qty > stockCap || storeClosed;
   const walletSufficient = walletBalance !== null && walletBalance >= total;
@@ -188,8 +203,8 @@ export function CheckoutPage() {
     if (!email.trim()) { toast.error("Please enter your delivery email"); return; }
     if (storeClosed) { toast.error("The store is temporarily closed and not accepting new orders"); return; }
     if (outOfStock) { toast.error("This product is out of stock"); return; }
-    if (paymentMethod === "wallet" && !walletSufficient) { toast.error("Insufficient wallet balance — top up by card from your dashboard first"); return; }
-    if (paymentMethod === "stripe" && !payConfig?.stripe.enabled) { toast.error("Card payments are not configured for this store yet"); return; }
+    if (!isFree && paymentMethod === "wallet" && !walletSufficient) { toast.error("Insufficient wallet balance — top up by card from your dashboard first"); return; }
+    if (!isFree && paymentMethod === "stripe" && !payConfig?.stripe.enabled) { toast.error("Card payments are not configured for this store yet"); return; }
 
     setProcessing(true);
     try {
@@ -206,17 +221,18 @@ export function CheckoutPage() {
           product_id: product!.id,
           quantity: qty,
           customer_email: email,
-          payWithWallet: paymentMethod === "wallet",
+          payWithWallet: !isFree && paymentMethod === "wallet",
           variant_label: variantLabel || undefined,
           coupon_code: appliedCoupon?.code || undefined,
           intake_data: isService ? intake : undefined,
         });
         orderId = created.order.id;
         setCreatedOrderId(orderId);
-        if (paymentMethod === "wallet") setPaidViaWallet(true);
+        if (isFree) setPlacedFree(true);
+        else if (paymentMethod === "wallet") setPaidViaWallet(true);
       }
 
-      if (paymentMethod === "stripe") {
+      if (!isFree && paymentMethod === "stripe") {
         const s = await api("/api/payments/stripe/session", { orderId });
         if (s.url) { window.location.href = s.url; return; }
       }
@@ -285,7 +301,7 @@ export function CheckoutPage() {
                   )}
                 </motion.div>
                 <span className={`text-[9px] font-black uppercase tracking-widest ${active ? "text-primary-600" : done ? "text-slate-500" : "text-slate-300"}`}>
-                  {s.label}
+                  {s.id === 2 && isFree ? "Free Order" : s.label}
                 </span>
               </div>
             );
@@ -437,10 +453,10 @@ export function CheckoutPage() {
                         <span className="font-bold text-emerald-600">-${discount.toFixed(2)}</span>
                       </div>
                     )}
-                    {serviceFee > 0 && (
+                    {effectiveFee > 0 && (
                       <div className="flex justify-between text-sm">
                         <span className="text-slate-500">Service Fee</span>
-                        <span className="font-bold text-slate-900">${serviceFee.toFixed(2)}</span>
+                        <span className="font-bold text-slate-900">${effectiveFee.toFixed(2)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm">
@@ -492,7 +508,7 @@ export function CheckoutPage() {
                     }}
                     className="btn-primary w-full py-4 text-xs font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-2 disabled:opacity-40"
                   >
-                    Continue to Payment <ChevronRight size={16} />
+                    {isFree ? <>Continue — Free Order <ChevronRight size={16} /></> : <>Continue to Payment <ChevronRight size={16} /></>}
                   </button>
                   <div className="flex justify-center gap-4">
                     {[<Shield key="a" size={12} />, <Lock key="b" size={12} />, <ShieldCheck key="c" size={12} />].map((icon, i) => (
@@ -530,8 +546,20 @@ export function CheckoutPage() {
 
                 <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
-                    <CreditCard size={14} className="text-primary-600" /> Payment Method
+                    {isFree
+                      ? <><Gift size={14} className="text-primary-600" /> Free Order — No Payment Needed</>
+                      : <><CreditCard size={14} className="text-primary-600" /> Payment Method</>}
                   </h3>
+                  {isFree ? (
+                    <div className="bg-emerald-50/80 border border-emerald-100 rounded-3xl p-6">
+                      <p className="text-xs font-bold text-emerald-900 leading-relaxed">
+                        This order is completely free — the total is $0.00, so there is nothing to pay.
+                        No card and no wallet balance are required. Place the order and delivery starts right away,
+                        protected by the same escrow buyer protection as a paid order.
+                      </p>
+                    </div>
+                  ) : (
+                  <>
                   <div className="grid grid-cols-2 gap-3">
                     {methods.map(m => (
                       <button
@@ -571,6 +599,8 @@ export function CheckoutPage() {
                       </p>
                     </div>
                   )}
+                  </>
+                  )}
                 </div>
               </div>
 
@@ -600,7 +630,7 @@ export function CheckoutPage() {
                     onClick={handlePlaceOrder}
                     className="btn-primary w-full py-5 text-xs font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-3 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {processing ? <><Loader2 size={18} className="animate-spin" /> Processing...</> : paymentMethod === "wallet" ? <><Wallet size={18} /> Pay from Wallet</> : <><CreditCard size={18} /> Continue to Stripe</>}
+                    {processing ? <><Loader2 size={18} className="animate-spin" /> Processing...</> : isFree ? <><Gift size={18} /> Place Free Order</> : paymentMethod === "wallet" ? <><Wallet size={18} /> Pay from Wallet</> : <><CreditCard size={18} /> Continue to Stripe</>}
                   </button>
                   <button onClick={() => setStep(1)} className="w-full py-3.5 min-h-[44px] text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-700 transition-colors">
                     ← Back to Review
@@ -627,9 +657,11 @@ export function CheckoutPage() {
               </motion.div>
               <h2 className="text-3xl font-display font-bold text-slate-900 mb-2">Order Placed!</h2>
               <p className="text-slate-500 text-sm mb-4 max-w-md">
-                {paidViaWallet
-                  ? `Paid from your wallet. Redirecting to your order — ${info.paidNote}`
-                  : "Redirecting to your order — you can complete payment there."}
+                {placedFree
+                  ? `Your free order is confirmed — no payment was taken. Redirecting to your order — ${info.paidNote}`
+                  : paidViaWallet
+                    ? `Paid from your wallet. Redirecting to your order — ${info.paidNote}`
+                    : "Redirecting to your order — you can complete payment there."}
               </p>
               <div className="flex items-center gap-2 text-[10px] font-black text-primary-600 uppercase tracking-widest">
                 <Loader2 size={14} className="animate-spin" /> Redirecting...

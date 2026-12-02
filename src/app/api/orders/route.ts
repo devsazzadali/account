@@ -29,7 +29,11 @@ export async function POST(req: Request) {
       intakeData: body.intake_data ?? body.intakeData,
     });
     let final = order;
-    if (body.payment_method === "wallet" || body.paymentMethod === "wallet" || body.payWithWallet === true || body.pay_with_wallet === true) {
+    // Free orders (total $0.00) are already settled inside createOrder —
+    // never run them through the wallet rail (no wallet transaction may
+    // exist for a free order, and payOrderWithWallet would 409 on the
+    // already-paid state).
+    if (order.paymentStatus !== "paid" && (body.payment_method === "wallet" || body.paymentMethod === "wallet" || body.payWithWallet === true || body.pay_with_wallet === true)) {
       final = (await payOrderWithWallet(order.id, ctx.user.id)) as typeof order;
     }
     const withProduct = await prisma.order.findUnique({ where: { id: final.id }, include: { product: true } });

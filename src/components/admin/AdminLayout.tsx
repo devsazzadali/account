@@ -235,10 +235,15 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
   const alertedDisputes = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    // Managers have no Messages section and the data API forbids them the
+    // messages table (403) — polling the unread badge for them only spams
+    // the console with forbidden requests. Admin-only, like the realtime
+    // channel below. (Human review 2026-12-02.)
+    if (isManager) return;
     fetchUnreadCount();
     const interval = setInterval(fetchUnreadCount, 10000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isManager]);
 
   // ── Real-time new order watcher ──────────────────────────
   // No first-load swallow lives here any more (ধাপ ৫ক২): the old

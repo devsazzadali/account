@@ -422,13 +422,16 @@ async function markPaidAndDeliver(tx: Tx, orderId: string, paymentMethod: string
       status: order.status === "New Order" ? "PREPARING" : order.status,
     },
   });
-  await logOrderEvent(tx, orderId, paymentMethod === "stripe" ? "stripe" : "system", "payment_verified", `Paid via ${paymentMethod}`);
+  await logOrderEvent(tx, orderId, paymentMethod === "stripe" ? "stripe" : "system", "payment_verified", paymentMethod === "free" ? "Free order — no payment required" : `Paid via ${paymentMethod}`);
   await autoDeliver(tx, updated);
   const after = await tx.order.findUnique({ where: { id: orderId } });
   const deliveredQty = after?.deliveredQuantity ?? 0;
   const fullyDelivered = deliveredQty >= order.quantity;
   const partiallyDelivered = !fullyDelivered && deliveredQty > 0;
-  await queuePaymentConfirmed(tx, updated);
+  // Free orders never made a payment, so the "payment confirmed" email
+  // is skipped for them (owner order 2026-12-02); delivery mails below
+  // and the in-app notification still go out.
+  if (paymentMethod !== "free") await queuePaymentConfirmed(tx, updated);
   if (fullyDelivered) {
     await queueDelivered(tx, updated);
   } else if (partiallyDelivered) {
@@ -437,15 +440,17 @@ async function markPaidAndDeliver(tx: Tx, orderId: string, paymentMethod: string
     await queueProcessingStarted(tx, updated);
   }
   if (order.userId) {
+    const isFree = paymentMethod === "free";
+    const verifiedLead = isFree ? "Your free order is confirmed" : "Your payment was verified";
     await notify(
       tx,
       order.userId,
-      "Payment verified",
+      isFree ? "Free order confirmed" : "Payment verified",
       fullyDelivered
-        ? "Your payment was verified and your credentials are ready in the vault."
+        ? `${verifiedLead} and your credentials are ready in the vault.`
         : partiallyDelivered
-          ? `Your payment was verified. ${deliveredQty} of ${order.quantity} unit(s) are ready in the vault; the rest will follow.`
-          : "Your payment was verified. Your order is being prepared for delivery.",
+          ? `${verifiedLead}. ${deliveredQty} of ${order.quantity} unit(s) are ready in the vault; the rest will follow.`
+          : `${verifiedLead}. Your order is being prepared for delivery.`,
       "payment",
     );
   }
@@ -553,8 +558,15 @@ export async function createOrder(input: {
       couponCode = priced.coupon.code;
       await tx.coupon.update({ where: { id: priced.coupon.id }, data: { usedCount: { increment: 1 } } });
     }
-    const serviceFee = dec(await getServiceFeeUsd());
-    const total = subtotal.sub(discount).add(serviceFee);
+    // Free orders (owner order 2026-12-02): the service fee is charged
+    // only when something is actually payable for the merchandise. A $0
+    // product — or a coupon covering the full subtotal — must total
+    // exactly $0.00; a fee on a free order would make it not free.
+    // Normal orders keep the configured fee; historical orders are
+    // never rewritten.
+    const merchandiseTotal = subtotal.sub(discount);
+    const serviceFee = merchandiseTotal.gt(0) ? dec(await getServiceFeeUsd()) : dec(0);
+    const total = merchandiseTotal.add(serviceFee);
     const order = await tx.order.create({
       data: {
         productId: product.id,
@@ -574,7 +586,20 @@ export async function createOrder(input: {
       },
     });
     if (product.useInventoryStock && !isService) await syncDerivedStock(tx, product.id);
-    await logOrderEvent(tx, order.id, "buyer", "created", `Order placed × ${qty}${variant ? ` · ${variant.label}` : ""}${couponCode ? ` · coupon ${couponCode}` : ""}${isService ? " · service intake received" : ""}`);
+    await logOrderEvent(tx, order.id, "buyer", "created", `Order placed × ${qty}${variant ? ` · ${variant.label}` : ""}${couponCode ? ` · coupon ${couponCode}` : ""}${isService ? " · service intake received" : ""}${total.eq(0) ? " · free order" : ""}`);
+    if (total.eq(0)) {
+      // Free order (owner order 2026-12-02): nothing is payable, so the
+      // order settles immediately through the SAME paid pipeline as a
+      // wallet/Stripe order (escrow hold, auto-delivery, completion) —
+      // with no wallet transaction and no payment attempt. The two
+      // payment-worded emails are skipped on purpose: order-received
+      // says "awaiting payment" and payment-confirmed announces a
+      // payment that never happened. Delivery/processing mails and the
+      // in-app notifications still go out via markPaidAndDeliver.
+      const paidOrder = await markPaidAndDeliver(tx, order.id, "free");
+      await notifyAdmins(tx, "New free order", `${input.username} placed a free order: ${product.title} × ${qty} ($0.00) — no payment required.`, "order");
+      return paidOrder ?? order;
+    }
     await queueOrderReceived(tx, order);
     await queueAdminNewOrder(tx, order);
     await notify(tx, input.userId, "Order placed", `Your order ${orderCode(order.id)} for ${product.title} × ${qty} was placed — complete payment to start delivery.`, "order");
@@ -656,7 +681,10 @@ async function refundOrderToWallet(
 ) {
   const wasDelivered =
     order.status === "Delivering" || order.status === "Completed" || order.deliveredQuantity > 0 || !!order.deliveredAt;
-  if (order.userId) {
+  // Free orders (total $0.00, owner order 2026-12-02) never took money,
+  // so a refund moves nothing: skip the wallet credit entirely rather
+  // than writing a $0 ledger row — a free order leaves no wallet trace.
+  if (order.userId && dec(order.totalPrice).gt(0)) {
     await creditWallet(tx, order.userId, dec(order.totalPrice), "refund", { note: reason, referenceId: order.id });
   }
   // Credentials already exposed → stock units are consumed, never resold.

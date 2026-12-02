@@ -217,7 +217,7 @@ export function ProductDetailsPage({
                   animate={{ opacity: 1, scale: 1 }}
                   className="relative rounded-[1.75rem] sm:rounded-[2.5rem] overflow-hidden border border-slate-900/[0.07] ring-1 ring-slate-900/[0.04] bg-white aspect-video group shadow-panel"
               >
-                <img src={product.image || "https://picsum.photos/seed/default/800/450"} alt={product.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                <img src={product.image || "/covers/placeholder.svg"} alt={product.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                 
 
                 <div className="absolute top-4 left-4 sm:top-6 sm:left-6">

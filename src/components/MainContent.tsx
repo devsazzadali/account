@@ -74,7 +74,7 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
       <div className="p-2.5 pb-0 shrink-0">
         <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.25rem] bg-gradient-to-br from-primary-50 to-teal-50 ring-1 ring-slate-900/[0.04]">
          <img
-            src={item.image || "https://picsum.photos/seed/default/400/225"}
+            src={item.image || "/covers/placeholder.svg"}
             alt={item.title}
             loading="lazy"
             className="h-full w-full object-cover transform transition-transform duration-700 group-hover:scale-[1.06]"
