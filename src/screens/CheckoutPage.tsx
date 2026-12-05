@@ -4,26 +4,28 @@
 // Real payment state machine (completion build):
 //   1. The order is created server-side via POST /api/orders, which checks
 //      and reserves stock. The order starts UNPAID.
-//   2a. Stripe rail (PRIMARY — this is an international store): card
-//       payment via Stripe Checkout, offered first and selected by
-//       default whenever the store has configured Stripe keys; without
-//       keys the option is shown as unavailable, never faked.
-//   2b. Wallet rail: balance is debited in the same transaction; the
-//       order is paid immediately and auto-delivery runs.
+//   2a. Wallet rail (the ONLY payment rail — owner decision
+//       2026-12-05: payments are MANUAL): balance is debited in the
+//       same transaction; the order is paid immediately and
+//       auto-delivery runs. Buyers top the wallet up by manual
+//       transfer from their dashboard (claim → admin verification →
+//       credit); an under-funded wallet is signposted there. Stripe
+//       stays dormant in config and is NOT advertised at checkout.
 //   2c. Free orders (owner order 2026-12-02): when the payable total
 //       computes to exactly $0 — a $0 product, or a coupon covering the
 //       full subtotal (the service fee is not charged in that case) —
 //       NO payment UI is shown at all: no card, no wallet requirement.
 //       The server settles the order as paid inside createOrder and
 //       delivery/escrow proceed exactly like a paid order.
-// This is an international store (owner ruling 2026-11-01): card +
-// wallet ONLY — there is no manual/mobile-money rail.
+// This is an international store (owner ruling 2026-11-01) with
+// MANUAL payments (owner decision 2026-12-05): wallet only at
+// checkout; the wallet itself is funded by verified manual transfers.
 // An unpaid order NEVER displays as paid anywhere in the app.
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
-  ShieldCheck, CreditCard, Lock, CheckCircle, Wallet,
+  ShieldCheck, Lock, CheckCircle, Wallet,
   ArrowLeft, Shield, AlertCircle, ChevronRight, Loader2,
   Package, Mail, CheckCheck, Clock, Gift
 } from "lucide-react";
@@ -32,6 +34,7 @@ import { auth } from "../lib/auth-client";
 import { deliveryInfo, etaLine } from "../lib/fulfilment";
 import { toast } from "react-hot-toast";
 import { PageLoader } from "../components/SkeletonUI";
+import { ProductImage } from "../components/ProductImage";
 
 interface Product {
   id: string; title: string; price: number; image: string; stock: number;
@@ -48,14 +51,13 @@ interface IntakeField {
 }
 
 interface PaymentConfig {
-  stripe: { enabled: boolean };
   store_open?: boolean;
   service_fee?: number;
 }
 
 const STEPS = [
   { id: 1, label: "Review Order",    icon: Package },
-  { id: 2, label: "Payment",         icon: CreditCard },
+  { id: 2, label: "Payment",         icon: Wallet },
   { id: 3, label: "Confirmation",    icon: CheckCheck },
 ];
 
@@ -70,7 +72,7 @@ export function CheckoutPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [step, setStep] = useState(1);
-  const [paymentMethod, setPaymentMethod] = useState<string>("stripe");
+  const [paymentMethod, setPaymentMethod] = useState<string>("wallet");
   const [processing, setProcessing] = useState(false);
   const [email, setEmail] = useState("");
   const [payConfig, setPayConfig] = useState<PaymentConfig | null>(null);
@@ -108,11 +110,9 @@ export function CheckoutPage() {
       }
       if (cfgRes) {
         setPayConfig(cfgRes);
-        // Default selection: Stripe (card) first whenever it is enabled;
-        // otherwise the store wallet. The selection must always be a
-        // method that exists in the rendered list.
-        if (cfgRes.stripe?.enabled) setPaymentMethod("stripe");
-        else setPaymentMethod("wallet");
+        // Wallet is the only payment method at checkout (manual
+        // payments model) — it is always the selection.
+        setPaymentMethod("wallet");
       }
       const session = (meRes as any)?.data?.session;
       if (session?.user?.email) setEmail(session.user.email);
@@ -160,11 +160,21 @@ export function CheckoutPage() {
     ? intakeSchema.filter((f) => f.required && !(intake[f.key] || "").trim())
     : [];
 
-  async function api(path: string, body?: any) {
+  // WS15-F1: one idempotency key per checkout attempt. Generated lazily
+  // on the first submit and REUSED by every retry of that attempt (a
+  // lost response or a double click replays to the same order instead
+  // of creating a duplicate). A different product/quantity/variant is
+  // a different attempt and gets a fresh key.
+  const idempotencyKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    idempotencyKeyRef.current = null;
+  }, [productId, qty, variantLabel]);
+
+  async function api(path: string, body?: any, headers?: Record<string, string>) {
     const res = await fetch(path, {
       method: body ? "POST" : "GET",
       credentials: "same-origin",
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: body ? { "Content-Type": "application/json", ...headers } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
     const json = await res.json().catch(() => ({}));
@@ -203,8 +213,7 @@ export function CheckoutPage() {
     if (!email.trim()) { toast.error("Please enter your delivery email"); return; }
     if (storeClosed) { toast.error("The store is temporarily closed and not accepting new orders"); return; }
     if (outOfStock) { toast.error("This product is out of stock"); return; }
-    if (!isFree && paymentMethod === "wallet" && !walletSufficient) { toast.error("Insufficient wallet balance — top up by card from your dashboard first"); return; }
-    if (!isFree && paymentMethod === "stripe" && !payConfig?.stripe.enabled) { toast.error("Card payments are not configured for this store yet"); return; }
+    if (!isFree && paymentMethod === "wallet" && !walletSufficient) { toast.error("Insufficient wallet balance — add money from your dashboard Wallet tab (manual transfer), then come back to pay"); return; }
 
     setProcessing(true);
     try {
@@ -217,6 +226,15 @@ export function CheckoutPage() {
 
       let orderId = createdOrderId;
       if (!orderId) {
+        if (!idempotencyKeyRef.current) {
+          idempotencyKeyRef.current =
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+              ? crypto.randomUUID()
+              : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                  const r = (Math.random() * 16) | 0;
+                  return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+                });
+        }
         const created = await api("/api/orders", {
           product_id: product!.id,
           quantity: qty,
@@ -225,17 +243,13 @@ export function CheckoutPage() {
           variant_label: variantLabel || undefined,
           coupon_code: appliedCoupon?.code || undefined,
           intake_data: isService ? intake : undefined,
-        });
+        }, { "Idempotency-Key": idempotencyKeyRef.current });
         orderId = created.order.id;
         setCreatedOrderId(orderId);
         if (isFree) setPlacedFree(true);
         else if (paymentMethod === "wallet") setPaidViaWallet(true);
       }
 
-      if (!isFree && paymentMethod === "stripe") {
-        const s = await api("/api/payments/stripe/session", { orderId });
-        if (s.url) { window.location.href = s.url; return; }
-      }
       setStep(3);
       setTimeout(() => router.push(`/order/${orderId}`), 2500);
     } catch (err: any) {
@@ -247,14 +261,15 @@ export function CheckoutPage() {
   if (loading) return <PageLoader label="Initializing Secure Checkout..." />;
   if (!product) return <div className="p-8 text-center">Product not found.</div>;
 
-  // Stripe-first: card, then wallet. International store — no other rails.
+  // Wallet only (manual payments model, owner decision 2026-12-05).
+  // The wallet is funded by manual transfer + admin verification from
+  // the dashboard — there is no card tile at checkout.
   const methods: { id: string; label: string; icon: React.ReactNode; disabled?: boolean; note?: string }[] = [
-    { id: "stripe", label: "Card (Stripe)", icon: <CreditCard size={18} />, disabled: !payConfig?.stripe.enabled, note: payConfig?.stripe.enabled ? undefined : "Not configured yet" },
     { id: "wallet", label: "Store Wallet", icon: <Wallet size={18} />, note: walletBalance === null ? "Sign in to use" : `Balance $${walletBalance.toFixed(2)}` },
   ];
 
   return (
-    <div className="min-h-screen text-slate-900 font-sans">
+    <div className="min-h-screen text-slate-900 font-sans overflow-x-clip">
       <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden>
         <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-primary-500/5 blur-[150px] rounded-full" />
         <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-blue-500/5 blur-[100px] rounded-full" />
@@ -323,13 +338,13 @@ export function CheckoutPage() {
             <motion.div key="s1" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 }}
               className="grid grid-cols-1 lg:grid-cols-12 gap-8"
             >
-              <div className="lg:col-span-7 space-y-6">
+              <div className="lg:col-span-7 space-y-6 min-w-0">
                 <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
                     <Package size={14} className="text-primary-600" /> Order Review
                   </h3>
                   <div className="flex gap-4 sm:gap-5">
-                    <img src={product.image} className="w-20 h-20 rounded-2xl object-cover border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] shrink-0 shadow-card" alt={product.title} />
+                    <ProductImage src={product.image} className="w-20 h-20 rounded-2xl object-cover border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] shrink-0 shadow-card" alt={product.title} />
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 leading-relaxed mb-2">{product.title}</h4>
                       <span className="inline-block text-[10px] font-black text-primary-600 bg-primary-50 border border-primary-100 px-2.5 py-1 rounded-lg">
@@ -434,7 +449,7 @@ export function CheckoutPage() {
                 </div>
               </div>
 
-              <div className="lg:col-span-5">
+              <div className="lg:col-span-5 min-w-0">
                 <div className="bg-[linear-gradient(180deg,#ffffff_0%,#fbfdfc_100%)] rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-panel lg:sticky lg:top-24 space-y-6 tabular-nums">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Price Breakdown</h3>
                   {storeClosed && (
@@ -527,7 +542,7 @@ export function CheckoutPage() {
             <motion.div key="s2" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 }}
               className="grid grid-cols-1 lg:grid-cols-12 gap-8"
             >
-              <div className="lg:col-span-7 space-y-6">
+              <div className="lg:col-span-7 space-y-6 min-w-0">
                 <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
                     <Mail size={14} className="text-primary-600" /> Delivery Email
@@ -548,19 +563,19 @@ export function CheckoutPage() {
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
                     {isFree
                       ? <><Gift size={14} className="text-primary-600" /> Free Order — No Payment Needed</>
-                      : <><CreditCard size={14} className="text-primary-600" /> Payment Method</>}
+                      : <><Wallet size={14} className="text-primary-600" /> Payment Method</>}
                   </h3>
                   {isFree ? (
                     <div className="bg-emerald-50/80 border border-emerald-100 rounded-3xl p-6">
                       <p className="text-xs font-bold text-emerald-900 leading-relaxed">
                         This order is completely free — the total is $0.00, so there is nothing to pay.
-                        No card and no wallet balance are required. Place the order and delivery starts right away,
+                        No payment and no wallet balance are required. Place the order and delivery starts right away,
                         protected by the same escrow buyer protection as a paid order.
                       </p>
                     </div>
                   ) : (
                   <>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3">
                     {methods.map(m => (
                       <button
                         key={m.id}
@@ -584,19 +599,12 @@ export function CheckoutPage() {
                         </p>
                       ) : (
                         <p className="text-xs font-bold text-red-500 leading-relaxed">
-                          Wallet balance ${walletBalance.toFixed(2)} is below the ${total.toFixed(2)} total. Top up your wallet from your account dashboard first.
+                          Wallet balance ${walletBalance.toFixed(2)} is below the ${total.toFixed(2)} total. Add money first: open your{" "}
+                          <a href="/dashboard" className="underline font-black">dashboard → Wallet → Add Money (Manual Transfer)</a>,
+                          send the amount by bank transfer, Wise or Payoneer, and submit your transfer reference. Your balance is
+                          credited once the store verifies the payment — then return here to pay.
                         </p>
                       )}
-                    </div>
-                  )}
-
-                  {paymentMethod === "stripe" && (
-                    <div className="mt-6 bg-slate-50/80 border border-slate-900/[0.07] rounded-3xl p-6">
-                      <p className="text-xs font-bold text-slate-500 leading-relaxed">
-                        {payConfig?.stripe.enabled
-                          ? "You will be redirected to Stripe's secure checkout to pay by card."
-                          : "Card payments are being activated for this store. In the meantime you can pay with your store wallet balance, or contact support for help completing your order."}
-                      </p>
                     </div>
                   )}
                   </>
@@ -604,7 +612,7 @@ export function CheckoutPage() {
                 </div>
               </div>
 
-              <div className="lg:col-span-5">
+              <div className="lg:col-span-5 min-w-0">
                 <div className="bg-[linear-gradient(180deg,#ffffff_0%,#fbfdfc_100%)] rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-panel lg:sticky lg:top-24 space-y-6 tabular-nums">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Order Total</h3>
                   <div className="flex justify-between items-end">
@@ -630,7 +638,7 @@ export function CheckoutPage() {
                     onClick={handlePlaceOrder}
                     className="btn-primary w-full py-5 text-xs font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-3 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {processing ? <><Loader2 size={18} className="animate-spin" /> Processing...</> : isFree ? <><Gift size={18} /> Place Free Order</> : paymentMethod === "wallet" ? <><Wallet size={18} /> Pay from Wallet</> : <><CreditCard size={18} /> Continue to Stripe</>}
+                    {processing ? <><Loader2 size={18} className="animate-spin" /> Processing...</> : isFree ? <><Gift size={18} /> Place Free Order</> : <><Wallet size={18} /> Pay from Wallet</>}
                   </button>
                   <button onClick={() => setStep(1)} className="w-full py-3.5 min-h-[44px] text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-700 transition-colors">
                     ← Back to Review

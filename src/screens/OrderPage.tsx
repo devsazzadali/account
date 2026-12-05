@@ -6,7 +6,8 @@
 //    "Awaiting Payment" — never "Payment Verified".
 //  - The Credential Vault renders ONLY the real credential_* fields the
 //    server wrote at delivery. There are no placeholder credentials.
-//  - Buyers can pay (card via Stripe / wallet), cancel, confirm receipt
+//  - Buyers can pay (from their store wallet — topped up by manual
+//    transfer + verification), cancel, confirm receipt
 //    and open a dispute from here; every action is a server-side state
 //    transition via /api/orders/[id].
 
@@ -15,7 +16,7 @@ import { orderCode } from "../lib/order-ref";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
-  ShieldCheck, CreditCard, CheckCircle, Clock, Package, Eye, EyeOff,
+  ShieldCheck, CheckCircle, Clock, Package, Eye, EyeOff,
   Copy, Check, AlertTriangle, Lock, ArrowLeft, Loader2, Wallet, XCircle, Star
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -23,6 +24,7 @@ import { toast } from "react-hot-toast";
 import { etaLine } from "../lib/fulfilment";
 import { PageLoader } from "../components/SkeletonUI";
 import { TotpVault } from "../components/TotpVault";
+import { ProductImage } from "../components/ProductImage";
 
 interface Order {
   id: string;
@@ -88,7 +90,6 @@ export function OrderPage() {
   const [loading, setLoading] = useState(true);
   const [revealed, setRevealed] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [payConfig, setPayConfig] = useState<any>(null);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -135,30 +136,9 @@ export function OrderPage() {
 
   useEffect(() => {
     if (order?.payment_status === "unpaid") {
-      fetch("/api/payments/config").then((r) => r.json()).then((j) => setPayConfig(j)).catch(() => {});
       fetch("/api/wallet").then((r) => r.json()).then((j) => setWalletBalance(Number(j.wallet?.balance ?? j.balance) || 0)).catch(() => {});
     }
   }, [order?.payment_status]);
-
-  // Card payment for an unpaid order: create a Stripe Checkout session
-  // for THIS order and hand the browser to Stripe (same rail as checkout).
-  async function payByCard() {
-    setBusy("pay_card");
-    try {
-      const res = await fetch("/api/payments/stripe/session", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.url) throw new Error(json.error || "Could not start card payment");
-      window.location.href = json.url;
-    } catch (err: any) {
-      toast.error(err.message);
-      setBusy(null);
-    }
-  }
 
   async function act(action: string, extra: Record<string, unknown> = {}) {
     setBusy(action);
@@ -243,7 +223,7 @@ export function OrderPage() {
       <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
         {/* Product Card */}
         <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card flex items-center gap-5">
-          {order.products?.image && <img src={order.products.image} alt={order.products.title} className="w-16 h-16 rounded-2xl object-cover border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] shrink-0 shadow-card" />}
+          <ProductImage src={order.products?.image} alt={order.products?.title || "Product"} className="w-16 h-16 rounded-2xl object-cover border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] shrink-0 shadow-card" />
           <div className="flex-1">
             <h2 className="text-sm font-black text-slate-900 leading-tight mb-1">{order.products?.title || "Product"}</h2>
             <div className="flex items-center gap-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
@@ -299,16 +279,17 @@ export function OrderPage() {
             <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest flex items-center gap-2">
               <Clock size={14} className="text-amber-500" /> Complete your payment
             </h3>
-            {payConfig?.stripe?.enabled ? (
-              <button
-                disabled={busy === "pay_card"}
-                onClick={payByCard}
-                className="btn-primary w-full py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2"
-              >
-                {busy === "pay_card" ? <Loader2 size={14} className="animate-spin" /> : <CreditCard size={14} />} Pay ${Number(order.total_price).toFixed(2)} by Card
-              </button>
-            ) : (
-              <p className="text-xs text-slate-400 font-medium">Card payments are being activated for this store — you can pay from your wallet balance below, or contact support via the chat widget for help.</p>
+            {/* Manual model (FIX-2/FIX-5): orders are paid from the
+                store wallet only. An under-funded buyer is signposted
+                to the manual top-up claim flow — no card/Stripe path
+                is offered on buyer surfaces. */}
+            {walletBalance !== null && walletBalance < Number(order.total_price) && (
+              <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                This order is paid from your store wallet. Your balance is ${walletBalance.toFixed(2)} — add money first: open your{" "}
+                <Link href="/dashboard?tab=wallet" className="underline font-bold text-primary-700">dashboard → Wallet → Add Money — Manual Transfer</Link>,
+                send the amount by bank transfer, Wise or Payoneer, and submit your transfer reference. Your balance is
+                credited once the store verifies the payment — then return here to pay.
+              </p>
             )}
             {walletBalance !== null && walletBalance >= Number(order.total_price) && (
               <button
@@ -667,7 +648,7 @@ export function OrderPage() {
               {(order as any).events.map((e: any) => (
                 <div key={e.id}>
                   <div className="flex items-baseline justify-between gap-4">
-                    <span className="text-xs font-bold text-slate-700">{ORDER_EVENT_LABELS[e.event] || e.event}</span>
+                    <span className="text-xs font-bold text-slate-700">{ORDER_EVENT_LABELS[e.event] || "Order update"}</span>
                     <span className="text-[10px] font-bold text-slate-400 shrink-0">{new Date(e.created_at).toLocaleString()}</span>
                   </div>
                   {e.detail && <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-relaxed">{e.detail}</p>}
@@ -715,6 +696,11 @@ const ORDER_EVENT_LABELS: Record<string, string> = {
   proof_added: "Proof attached by the store",
   partial_confirmed: "Delivered part confirmed",
   partial_canceled: "Remainder cancelled — refunded",
+  // Legacy event keys written by the older order engine — mapped so
+  // buyer-facing history never shows a raw internal key.
+  trading_started: "Store started work on your order",
+  delivery_confirmed: "Delivery confirmed",
+  delivery_resent: "Delivery details re-sent",
 };
 
 /** Review form bound to a completed order (P3). One review per order;

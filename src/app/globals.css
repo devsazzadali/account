@@ -79,10 +79,24 @@ body {
 
 /* Glassmorphism - Light Mode */
 .glass {
-  background: rgba(255, 255, 255, 0.78);
+  /* WS12-F6: the sticky header uses this surface — at 0.78 alpha the
+     page ghosted through it on scroll. 0.94 keeps the glass feel while
+     content underneath stays unreadable, as a header requires. */
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: saturate(180%) blur(16px);
   -webkit-backdrop-filter: saturate(180%) blur(16px);
   border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+/* Horizontal-overflow guard (WS9-F3/PA-3): no page may scroll sideways
+   at phone widths. `clip` (not `hidden`) avoids creating a scroll
+   container, so sticky children keep working. The 320px overflow's
+   remaining in-scope contributors are transient motion transforms and
+   fixed-position stacks, both clipped by this rule; per-element fixes
+   live in the components themselves. */
+html,
+body {
+  overflow-x: clip;
 }
 
 .glass-card {

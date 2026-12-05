@@ -21,7 +21,25 @@ export interface AuthSessionShape {
 type AuthResult = {
   data: { user: AuthUserShape | null; session: AuthSessionShape | null };
   error: { message: string } | null;
+  /** Sign-up created the account but Neon Auth requires email
+   *  verification before it issues a session — the caller must show
+   *  "check your email, then sign in", NOT a signed-in success. */
+  pendingVerification?: boolean;
 };
+
+/** Fired on window after any auth action that changes session state
+ *  (sign-in / sign-up / sign-out) so long-lived chrome like the Header
+ *  can refetch the session immediately instead of waiting for its next
+ *  poll (WS5-F5: header lagged behind reality until navigation). */
+export const AUTH_CHANGED_EVENT = "aso:auth-changed";
+
+function notifyAuthChanged() {
+  try {
+    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
+  } catch {
+    // non-browser context — nothing to notify
+  }
+}
 
 function toUserShape(u: any): AuthUserShape | null {
   if (!u) return null;
@@ -87,15 +105,41 @@ async function ensureProfile() {
   }
 }
 
+// Bounded + never-throwing (WS5-F6 / WS6-F1): sign-in used to strand
+// users 15–30s+ with no feedback because this fetch had NO timeout and
+// a stalled connection hung the submit handler forever. Every auth POST
+// now aborts at 20s, and transport failures come back as a non-OK
+// result carrying a human message — so EVERY caller's existing
+// `if (!res.ok) → surface error` path fires instead of an exception
+// escaping (or a spinner spinning) silently.
+const POST_TIMEOUT_MS = 20_000;
+
 async function post(path: string, body: Record<string, unknown>): Promise<{ json: any; res: Response }> {
-  const res = await fetch(`/api/auth/${path}`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  return { json, res };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), POST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`/api/auth/${path}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    return { json, res };
+  } catch {
+    const timedOut = ctl.signal.aborted;
+    return {
+      json: {
+        message: timedOut
+          ? "The sign-in service took too long to respond. Check your connection and try again."
+          : "Could not reach the sign-in service. Check your connection and try again.",
+      },
+      res: { ok: false, status: 0 } as Response,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function errMessage(json: any, fallback: string): string {
@@ -108,14 +152,34 @@ export const auth = {
     return { data: { session } };
   },
 
-  async signInWithPassword(input: { email: string; password: string }): Promise<AuthResult> {
-    const { json, res } = await post("sign-in/email", { email: input.email, password: input.password });
+  /** Force a fresh get-session round-trip (header refetch on focus /
+   *  route change / auth actions — WS5-F5). */
+  async refreshSession(): Promise<AuthSessionShape | null> {
+    return fetchSession(true);
+  },
+
+  async signInWithPassword(input: { email: string; password: string; rememberMe?: boolean }): Promise<AuthResult> {
+    // WS5-F10: the "Remember me" checkbox was never wired — the flag
+    // simply wasn't sent, so Neon Auth always applied its default.
+    // Better Auth semantics: rememberMe=true → persistent session
+    // cookie (Neon caps the session itself at ~7 days server-side);
+    // rememberMe=false → browser-session cookie, gone when the
+    // browser closes. Default stays true to preserve prior behaviour
+    // for callers that don't pass it.
+    const { json, res } = await post("sign-in/email", {
+      email: input.email,
+      password: input.password,
+      rememberMe: input.rememberMe ?? true,
+    });
     if (!res.ok) return { data: { user: null, session: null }, error: { message: errMessage(json, "Invalid email or password") } };
     cacheAt = 0;
     const user = toUserShape(json.user);
     cachedSession = user ? { user, access_token: json.token || "" } : null;
     cacheAt = Date.now();
-    if (user) await ensureProfile();
+    if (user) {
+      await ensureProfile();
+      notifyAuthChanged();
+    }
     return { data: { user, session: cachedSession }, error: null };
   },
 
@@ -127,12 +191,31 @@ export const auth = {
     const name = input.options?.data?.full_name || input.options?.data?.user_name || input.email.split("@")[0];
     const { json, res } = await post("sign-up/email", { email: input.email, password: input.password, name });
     if (!res.ok) return { data: { user: null, session: null }, error: { message: errMessage(json, "Registration failed") } };
-    cacheAt = 0;
+    // WS5-F2: NEVER trust the sign-up response body alone. The old code
+    // cached a "session" built from the response even when Neon Auth
+    // had not actually issued one (e.g. email verification pending),
+    // and callers that saw no user showed nothing at all — on mobile
+    // the form just cleared and no account/session existed. Verify
+    // against a real get-session round-trip:
+    //  • session present → genuinely signed in;
+    //  • user in response but NO session → account created, sign-in
+    //    still gated (verification) → pendingVerification;
+    //  • neither → the registration did not take: report an error
+    //    instead of silently succeeding/failing.
     const user = toUserShape(json.user);
-    cachedSession = user ? { user, access_token: json.token || "" } : null;
-    cacheAt = Date.now();
-    if (user) await ensureProfile();
-    return { data: { user, session: cachedSession }, error: null };
+    const session = await fetchSession(true);
+    if (session?.user) {
+      await ensureProfile();
+      notifyAuthChanged();
+      return { data: { user: session.user, session }, error: null };
+    }
+    if (user) {
+      return { data: { user, session: null }, error: null, pendingVerification: true };
+    }
+    return {
+      data: { user: null, session: null },
+      error: { message: "Registration did not complete — no account was created. Please try again." },
+    };
   },
 
   async signInWithOAuth(input: { provider: string; options?: { redirectTo?: string } }): Promise<{ error: { message: string } | null }> {
@@ -158,6 +241,7 @@ export const auth = {
     }
     cachedSession = null;
     cacheAt = 0;
+    notifyAuthChanged();
     return { error: null };
   },
 
@@ -167,7 +251,10 @@ export const auth = {
       const { json, res } = await post("change-password", {
         newPassword: input.password,
         currentPassword: input.currentPassword || "",
-        revokeOtherSessions: false,
+        // WS5-F11 / WS16-F5: changing the password signs out every
+        // other device/session — a password change after a suspected
+        // compromise must not leave the old sessions alive.
+        revokeOtherSessions: true,
       });
       if (!res.ok) return { data: { user: null }, error: { message: errMessage(json, "Password change failed") } };
       return { data: { user: toUserShape(json.user) }, error: null };

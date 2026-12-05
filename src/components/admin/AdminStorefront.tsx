@@ -92,6 +92,7 @@ export function AdminStorefront() {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("bucket", "branding");
       const res = await fetch("/api/upload", { method: "POST", credentials: "same-origin", body: fd });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Upload failed");

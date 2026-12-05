@@ -33,6 +33,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { db } from "../../lib/dbclient";
 import { auth } from "../../lib/auth-client";
 import { roundMoney, moneyInputValue } from "../../lib/utils";
+import { ProductImage } from "../ProductImage";
 import { toast } from "react-hot-toast";
 
 
@@ -793,7 +794,7 @@ function ProductCard({ product, onEdit, onDelete, selected, onToggleSelect, onSa
     return (
         <div className={`bg-white border rounded-xl overflow-hidden shadow-sm group transition-all duration-300 ${selected ? "border-primary-500 ring-2 ring-primary-100" : "border-slate-200 hover:border-primary-300"} ${inactive ? "opacity-70" : ""}`}>
             <div className="h-48 overflow-hidden relative">
-                <img src={product.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt="" />
+                <ProductImage src={product.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" alt="" />
                 <label className="absolute top-3 left-3 bg-white/95 rounded-lg p-1.5 shadow border border-slate-100 cursor-pointer" title="Select for bulk actions">
                     <input type="checkbox" checked={!!selected} onChange={onToggleSelect} className="w-4 h-4 block" />
                 </label>

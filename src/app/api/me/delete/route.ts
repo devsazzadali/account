@@ -1,9 +1,31 @@
 // AccountStoreOne — buyer self-service account deletion (Fix Round 7,
-// item 9). POST /api/me/delete with { confirm: "DELETE" }.
+// item 9; auth-identity step added by FIX-4 for WS6-F2).
+// POST /api/me/delete with { confirm: "DELETE", password?: string }.
 //
 // Semantics (exactly what happens, mirrored in the report):
 //  • Refused while the wallet still holds money (409) or while any
 //    order is not in a terminal state (409) — the buyer is told why.
+//  • The Neon Auth identity itself is dealt with FIRST (WS6-F2: the
+//    old flow deleted only the profile, so the same email + password
+//    signed straight back in). In order:
+//      1. Better Auth `POST /delete-user` on the Neon Auth service
+//         with the caller's own session cookies (+ current password
+//         when supplied). Probe 2026-12-05: the route EXISTS on Neon
+//         (401 without a session, not a 404) — but whether Neon has
+//         deleteUser ENABLED for end users can only be observed with
+//         a real session, so success is not assumed.
+//      2. Fallback when delete-user is unavailable: scramble —
+//         `change-password` to a random UUID-pair password nobody
+//         knows, with revokeOtherSessions. The old password stops
+//         working immediately; the identity row survives on Neon but
+//         is permanently unusable. A wrong current password aborts
+//         the whole deletion (401) BEFORE anything is changed.
+//      3. If neither is possible (e.g. a Google-only account with no
+//         password): `revoke-sessions` kills every session and the
+//         app-level block below keeps the account unusable in the
+//         app; the residual (the Neon identity row itself can still
+//         authenticate at the Neon layer) is documented in the FIX-4
+//         report as a platform blocker for the PM.
 //  • The PROFILE is anonymised in place: username → deleted_<id-prefix>,
 //    full name → "Deleted user", email / bio / avatar cleared, premium
 //    flag dropped. The row itself is KEPT because orders, wallet and
@@ -14,17 +36,55 @@
 //    store's sales records.
 //  • The account is permanently blocked via
 //    user_risk_profiles.is_blocked, and the personal notification feed
-//    is wiped. If the same person signs in again through Neon Auth,
-//    ensureProfile re-syncs only the email field from the auth record
-//    (the auth account itself lives on the hosted Neon side and can
-//    only be removed there); the anonymised username/name stay, and
-//    the block keeps the account unusable.
+//    is wiped.
 //  • Admin accounts cannot self-delete here.
 
+import { randomUUID } from "crypto";
 import { getSessionContext, unauthorized } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 
 const TERMINAL = ["completed", "canceled", "cancelled", "refunded", "delivered"];
+const AUTH_BASE = process.env.NEON_AUTH_BASE_URL;
+
+type AuthIdentityOutcome = "deleted" | "locked" | "blocked-only";
+
+/** One POST to the Neon Auth service with the caller's cookies. */
+async function neonAuthPost(req: Request, path: string, body: Record<string, unknown>): Promise<Response | null> {
+  if (!AUTH_BASE) return null;
+  try {
+    return await fetch(`${AUTH_BASE}/${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        cookie: req.headers.get("cookie") || "",
+        origin: req.headers.get("origin") || new URL(req.url).origin,
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** True when the caller's session still resolves to a user on Neon
+ *  Auth — used to verify a delete-user call actually removed the
+ *  identity (Better Auth can answer 200 while only sending a
+ *  delete-verification email, in which case the user still exists). */
+async function sessionStillValid(req: Request): Promise<boolean> {
+  if (!AUTH_BASE) return false;
+  try {
+    const res = await fetch(`${AUTH_BASE}/get-session`, {
+      headers: { cookie: req.headers.get("cookie") || "" },
+      cache: "no-store",
+    });
+    if (!res.ok) return false;
+    const json: any = await res.json().catch(() => null);
+    return !!json?.user?.id;
+  } catch {
+    return false;
+  }
+}
 
 export async function POST(req: Request) {
   const ctx = await getSessionContext(req);
@@ -37,6 +97,7 @@ export async function POST(req: Request) {
   if (body.confirm !== "DELETE") {
     return Response.json({ error: "Type DELETE to confirm account deletion." }, { status: 422 });
   }
+  const currentPassword: string = typeof body.password === "string" ? body.password : "";
 
   const userId = ctx.user.id;
 
@@ -55,6 +116,51 @@ export async function POST(req: Request) {
       { error: `You still have ${openOrders} order(s) in progress. Account deletion is available once every order is completed, delivered or cancelled.` },
       { status: 409 },
     );
+  }
+
+  // ── Auth identity step (WS6-F2) — before any DB change, so a failed
+  // password check aborts with the account fully intact.
+  let authIdentity: AuthIdentityOutcome = "blocked-only";
+
+  const deleteRes = await neonAuthPost(req, "delete-user", {
+    ...(currentPassword ? { password: currentPassword } : {}),
+    callbackURL: "/",
+  });
+  if (deleteRes?.ok && !(await sessionStillValid(req))) {
+    authIdentity = "deleted";
+  } else if (currentPassword) {
+    // Fallback: permanently lock the identity by scrambling its
+    // password to a random value nobody knows (and revoking every
+    // other session in the same call).
+    const scrambleRes = await neonAuthPost(req, "change-password", {
+      currentPassword,
+      newPassword: `${randomUUID()}-${randomUUID()}`,
+      revokeOtherSessions: true,
+    });
+    if (scrambleRes?.ok) {
+      authIdentity = "locked";
+    } else {
+      const scrambleJson: any = scrambleRes ? await scrambleRes.json().catch(() => ({})) : {};
+      const code = scrambleJson?.code || "";
+      const message = scrambleJson?.message || "";
+      // A wrong current password must abort the deletion outright —
+      // never half-delete on an unverified request.
+      if (scrambleRes?.status === 401 || code === "INVALID_PASSWORD" || /invalid password/i.test(message)) {
+        return Response.json(
+          { error: "That current password is not correct, so your account was NOT deleted. Check it and try again." },
+          { status: 401 },
+        );
+      }
+      // Any other scramble failure (e.g. a social-only account with no
+      // password credential): fall through to the strongest remaining
+      // fallback — revoke every session + the app-level block below.
+    }
+  }
+
+  if (authIdentity !== "deleted") {
+    // Kill every live session for this identity (including this one;
+    // the client signs out right after anyway). Best-effort.
+    await neonAuthPost(req, "revoke-sessions", {}).catch(() => null);
   }
 
   const tombstone = `deleted_${userId.slice(0, 8)}`;
@@ -76,5 +182,5 @@ export async function POST(req: Request) {
   });
   await prisma.notification.deleteMany({ where: { userId } });
 
-  return Response.json({ ok: true, username: tombstone });
+  return Response.json({ ok: true, username: tombstone, authIdentity });
 }

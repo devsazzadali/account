@@ -12,12 +12,13 @@ export interface StoreProduct {
   stock: number;
   category: string | null;
   badge: string | null;
-  sold: number;
-  /** REAL delivered/completed order count for this product, counted from
-   *  the orders table server-side (NOT the seeded `sold` column). The
-   *  product page renders it as the acquisitions stat and hides the stat
-   *  entirely when it is 0. Only populated by getProductById. */
-  acquisitions: number;
+  /** REAL sales count for this product: units (sum of order quantities)
+   *  from orders that were actually PAID in this store, computed from
+   *  the orders table server-side. The imported `products.sold` column
+   *  is stale history from another marketplace (owner decision
+   *  2026-12-05) and is never exposed to the storefront. Surfaces hide
+   *  the counter entirely when this is 0. */
+  salesCount: number;
   description: string | null;
   createdAt: string; // ISO string
   // Z2U alignment P1/P2: delivery promise, min quantity, spec values

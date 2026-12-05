@@ -2,14 +2,20 @@
 // GET  /api/admin/payments?status=pending → manual payment submissions
 //      (order payments + wallet top-ups) awaiting review.
 // POST /api/admin/payments { id, approve, note? } → verify or reject.
-//      Approval is transactional: order → paid + auto-delivery attempted;
-//      top-up → wallet credited with a ledger row.
+//      FULL ADMIN ONLY (requireAdminStrict): payments are money —
+//      managers (moderators) can neither list nor review claims.
+//      Top-up approval is exactly-once by construction: the claim's
+//      status flip is a conditional compare-and-set inside one
+//      transaction with the wallet credit + ledger row + audit event
+//      (see reviewTopupClaim in src/lib/manual-payments.ts). Order-
+//      purpose claims keep the legacy order-service review path.
 
 import { after } from "next/server";
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { serializeRows, serializeRow } from "@/src/lib/serialize";
 import { reviewPaymentRequest, ServiceError } from "@/src/lib/order-service";
+import { reviewTopupClaim, PaymentClaimError } from "@/src/lib/manual-payments";
 import { flushEmailOutbox } from "@/src/lib/mailer";
 
 export async function GET(req: Request) {
@@ -48,11 +54,22 @@ export async function POST(req: Request) {
   if (isResponse(gate)) return gate;
   const body = await req.json().catch(() => ({}));
   try {
-    const updated = await reviewPaymentRequest(String(body.id || ""), !!body.approve, body.note);
+    const id = String(body.id || "");
+    const existing = id ? await prisma.paymentRequest.findUnique({ where: { id }, select: { purpose: true } }) : null;
+    const updated =
+      existing?.purpose === "topup"
+        ? await reviewTopupClaim(
+            { id: gate.user.id, email: gate.profile.email || gate.user.email || null },
+            id,
+            !!body.approve,
+            body.note,
+          )
+        : await reviewPaymentRequest(id, !!body.approve, body.note);
     after(() => flushEmailOutbox());
     return Response.json({ ok: true, payment_request: serializeRow(updated as unknown as Record<string, unknown>) });
   } catch (err) {
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });
+    if (err instanceof PaymentClaimError) return Response.json({ error: err.message }, { status: err.status });
     return Response.json({ error: err instanceof Error ? err.message : "Review failed" }, { status: 500 });
   }
 }

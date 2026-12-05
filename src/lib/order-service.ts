@@ -25,7 +25,6 @@ import {
   queueProcessingStarted,
   queueDelivered,
   queueOrderCompleted,
-  queueCompletedOnRead,
   queueOrderCancelled,
   queueRefundIssued,
   queueDisputeOpened,
@@ -325,18 +324,30 @@ async function assignInventoryUnits(
   if (want <= 0) return 0;
 
   const availableBefore = await tx.inventory.count({ where: { productId: order.productId, status: "available" } });
-  const items = await tx.inventory.findMany({
+  const candidates = await tx.inventory.findMany({
     where: { productId: order.productId, status: "available" },
     orderBy: { createdAt: "asc" },
     take: want,
   });
-  if (items.length === 0) return 0;
+  if (candidates.length === 0) return 0;
 
-  for (const item of items) {
-    await tx.inventory.update({
-      where: { id: item.id },
+  // WS15-F9: claim each unit CONDITIONALLY (status must still be
+  // "available" at write time). A unit another transaction claimed
+  // first yields count 0 and is never attached to this order — the
+  // same credential set can no longer be delivered to two orders.
+  const items: typeof candidates = [];
+  for (const item of candidates) {
+    const claim = await tx.inventory.updateMany({
+      where: { id: item.id, status: "available" },
       data: { status: "assigned", orderId: order.id, assignedAt: new Date() },
     });
+    if (claim.count === 1) items.push(item);
+  }
+  if (items.length < candidates.length) {
+    // Units that existed at selection time were taken by a concurrent
+    // order. Abort so this transaction rolls back entirely (payment,
+    // coupon, counters) instead of delivering a short/duplicate set.
+    throw new ServiceError("Stock changed while your order was being prepared — please try again", 409);
   }
 
   const hasCredentials = !!order.credentialUsername;
@@ -470,9 +481,27 @@ export async function createOrder(input: {
   couponCode?: string;
   /** SERVICE products only: the buyer's checkout intake answers. */
   intakeData?: unknown;
+  /** WS15-F1: client-supplied idempotency key (UUID, orders.idempotency_key
+   *  is unique). A replay with the same key returns the existing order
+   *  instead of creating a duplicate. */
+  idempotencyKey?: string;
+  /** WS15-F2: pay from the wallet INSIDE this transaction. Creation and
+   *  payment commit or roll back together — a failed wallet payment can
+   *  no longer leave a committed unpaid order holding stock + a coupon. */
+  payWithWallet?: boolean;
 }) {
   const qty = Math.max(1, Math.floor(input.quantity || 1));
   return withTx(async (tx) => {
+    // Idempotent replay: the key already produced an order — return it
+    // untouched (no new stock reservation, coupon use or debit). A key
+    // belonging to a different buyer is a conflict, never a leak.
+    if (input.idempotencyKey) {
+      const existing = await tx.order.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      if (existing) {
+        if (existing.userId !== input.userId) throw new ServiceError("This checkout key was already used by another account", 409);
+        return existing;
+      }
+    }
     // Hide Shop (P0): a closed store takes no new orders. Existing orders
     // keep flowing (payment, delivery, disputes) — only creation stops.
     const open = await tx.storeSetting.findUnique({ where: { key: "store_open" } });
@@ -545,18 +574,43 @@ export async function createOrder(input: {
       if (variant && variant.stock !== null && variant.stock !== undefined && qty > variant.stock) {
         throw new ServiceError(`Only ${variant.stock} unit(s) left for this variant`, 409);
       }
-      await tx.product.update({ where: { id: product.id }, data: { stock: { decrement: qty } } });
-      if (variant) await adjustVariantStock(tx, product, variant.label, -qty);
+      // WS15-F9: conditional decrement — `stock >= qty` is part of the
+      // UPDATE itself, not a check-then-act. A concurrent order that
+      // took the stock first makes this match 0 rows and the whole
+      // transaction rolls back; stock can never go negative.
+      const decremented = await tx.product.updateMany({
+        where: { id: product.id, stock: { gte: qty } },
+        data: { stock: { decrement: qty } },
+      });
+      if (decremented.count !== 1) throw new ServiceError("This product just sold out — please try again", 409);
+      if (variant && variant.stock !== null && variant.stock !== undefined) {
+        // Variant stock lives in a JSON column (no conditional UPDATE
+        // possible). It is still race-safe here: the product-row UPDATE
+        // above holds that row's lock until this transaction commits,
+        // so a concurrent buyer blocks on its own decrement and only
+        // re-reads variants after our change is committed. Re-read the
+        // fresh row and refuse if the variant pool no longer covers qty.
+        const fresh = await tx.product.findUnique({ where: { id: product.id }, select: { variants: true } });
+        const freshVariant = parseVariants(fresh?.variants).find((v) => v.label === variant!.label);
+        if (!freshVariant || freshVariant.stock === null || freshVariant.stock === undefined || freshVariant.stock < qty) {
+          throw new ServiceError(`Only ${Math.max(0, freshVariant?.stock ?? 0)} unit(s) left for this variant`, 409);
+        }
+        await adjustVariantStock(tx, { id: product.id, variants: fresh?.variants, useInventoryStock: product.useInventoryStock }, variant.label, -qty);
+      }
     }
 
     const subtotal = unitPrice.mul(qty);
     let discount = dec(0);
     let couponCode: string | null = null;
+    let pricedCoupon: Awaited<ReturnType<typeof priceCoupon>>["coupon"] | null = null;
     if (input.couponCode && input.couponCode.trim()) {
       const priced = await priceCoupon(tx, input.couponCode, input.userId, product, subtotal);
       discount = priced.discount;
       couponCode = priced.coupon.code;
-      await tx.coupon.update({ where: { id: priced.coupon.id }, data: { usedCount: { increment: 1 } } });
+      pricedCoupon = priced.coupon;
+      // The usage increment itself happens AFTER the order row exists
+      // (below) so the per-user limit can be re-counted against
+      // committed redemptions while the coupon row lock is held.
     }
     // Free orders (owner order 2026-12-02): the service fee is charged
     // only when something is actually payable for the merchandise. A $0
@@ -583,8 +637,31 @@ export async function createOrder(input: {
         status: "New Order",
         paymentStatus: "unpaid",
         escrowState: "pending_payment",
+        idempotencyKey: input.idempotencyKey || null,
       },
     });
+    if (pricedCoupon) {
+      // WS15-F8: conditional increment — `usedCount < maxUses` is part
+      // of the UPDATE, so two concurrent checkouts cannot both pass a
+      // stale check. count 0 means the limit was reached in between.
+      const incremented = await tx.coupon.updateMany({
+        where: {
+          id: pricedCoupon.id,
+          ...(pricedCoupon.maxUses !== null ? { usedCount: { lt: pricedCoupon.maxUses } } : {}),
+        },
+        data: { usedCount: { increment: 1 } },
+      });
+      if (incremented.count !== 1) throw new ServiceError("This coupon has reached its usage limit", 422);
+      // Per-user limit, re-counted INSIDE the transaction while this
+      // increment holds the coupon row lock: a concurrent checkout by
+      // the same buyer blocks on its own increment until we commit, so
+      // its count sees this order. The count includes the order just
+      // created above, hence `>` (not `>=`) against the limit.
+      const userUses = await tx.order.count({
+        where: { userId: input.userId, couponCode: pricedCoupon.code, status: { notIn: ["Canceled"] } },
+      });
+      if (userUses > pricedCoupon.perUserLimit) throw new ServiceError("You have already used this coupon", 422);
+    }
     if (product.useInventoryStock && !isService) await syncDerivedStock(tx, product.id);
     await logOrderEvent(tx, order.id, "buyer", "created", `Order placed × ${qty}${variant ? ` · ${variant.label}` : ""}${couponCode ? ` · coupon ${couponCode}` : ""}${isService ? " · service intake received" : ""}${total.eq(0) ? " · free order" : ""}`);
     if (total.eq(0)) {
@@ -598,6 +675,18 @@ export async function createOrder(input: {
       // in-app notifications still go out via markPaidAndDeliver.
       const paidOrder = await markPaidAndDeliver(tx, order.id, "free");
       await notifyAdmins(tx, "New free order", `${input.username} placed a free order: ${product.title} × ${qty} ($0.00) — no payment required.`, "order");
+      return paidOrder ?? order;
+    }
+    if (input.payWithWallet) {
+      // WS15-F2 / WS3-F3: wallet payment INSIDE the creation transaction.
+      // debitWallet throws 402 on insufficient balance and the whole
+      // transaction rolls back — no orphan unpaid order, no stock held,
+      // no coupon redemption consumed.
+      await debitWallet(tx, input.userId, total, "purchase", { note: `Payment for order ${orderCode(order.id)}`, referenceId: order.id });
+      const paidOrder = await markPaidAndDeliver(tx, order.id, "wallet");
+      await queueOrderReceived(tx, order);
+      await queueAdminNewOrder(tx, order);
+      await notifyAdmins(tx, "New order", `${input.username} ordered ${product.title} × ${qty} ($${total.toFixed(2)}) — paid by wallet.`, "order");
       return paidOrder ?? order;
     }
     await queueOrderReceived(tx, order);
@@ -787,11 +876,18 @@ export async function deliverManually(orderId: string, creds: { username: string
           orderBy: { createdAt: "asc" },
           take: Math.max(0, newlyDelivered),
         });
+        // WS15-F9: conditional claim, same pattern as assignInventoryUnits —
+        // a unit already claimed by another order is skipped, never shared.
+        let consumed = 0;
         for (const item of spare) {
-          await tx.inventory.update({ where: { id: item.id }, data: { status: "used", orderId: order.id, assignedAt: new Date() } });
+          const claim = await tx.inventory.updateMany({
+            where: { id: item.id, status: "available" },
+            data: { status: "used", orderId: order.id, assignedAt: new Date() },
+          });
+          if (claim.count === 1) consumed += 1;
         }
         await syncDerivedStock(tx, order.productId);
-        await maybeQueueLowStock(tx, order.productId, availableBefore, availableBefore - spare.length);
+        await maybeQueueLowStock(tx, order.productId, availableBefore, availableBefore - consumed);
       }
     }
     await logOrderEvent(tx, orderId, "admin", "delivered", "Credentials delivered manually by the store");
@@ -1444,32 +1540,47 @@ export async function resolveDispute(orderId: string, resolution: "refunded" | "
 // ─── Escrow lazy release + Stripe ─────────────────────────────────────────
 
 export async function maybeReleaseEscrow<T extends { id: string; status: string; escrowState: string; escrowHoldUntil: Date | null }>(order: T): Promise<T> {
-  if (order.escrowState === "in_escrow" && order.status === "Delivering" && order.escrowHoldUntil && order.escrowHoldUntil.getTime() < Date.now()) {
-    const updated = await prisma.order.update({
-      where: { id: order.id },
+  // Fast path on the caller's snapshot: not held, or hold not yet lapsed.
+  if (order.escrowState !== "in_escrow" || !order.escrowHoldUntil || order.escrowHoldUntil.getTime() >= Date.now()) {
+    return order;
+  }
+  // WS15-F3: the release is now a single transaction with a conditional
+  // state change. The snapshot above is NEVER trusted for the decision:
+  // the order (and its dispute) are re-read inside the transaction, and
+  // the update only lands if the row is still in_escrow at write time.
+  const updated = await withTx(async (tx) => {
+    const fresh = await tx.order.findUnique({ where: { id: order.id }, include: { dispute: true } });
+    if (!fresh) return null;
+    if (fresh.escrowState !== "in_escrow") return null;
+    if (!fresh.escrowHoldUntil || fresh.escrowHoldUntil.getTime() >= Date.now()) return null;
+    // Delivered precondition, explicit: escrow releases only for orders
+    // the buyer actually received something on — never for orders still
+    // being prepared (their hold lapsing is an aging/refund question,
+    // not a release).
+    const delivered = !!fresh.deliveredAt || fresh.deliveredQuantity > 0;
+    if (!delivered) return null;
+    // An open dispute freezes escrow: never release over a live dispute.
+    if (fresh.dispute && fresh.dispute.status !== "resolved" && fresh.dispute.status !== "closed") return null;
+    const claimed = await tx.order.updateMany({
+      where: { id: fresh.id, escrowState: "in_escrow" },
       data: { status: "Completed", escrowState: "completed", fundsReleasedAt: new Date() },
     });
-    await prisma.orderEvent
-      .create({ data: { orderId: order.id, actor: "system", event: "completed", detail: "Escrow hold lapsed after delivery — auto-completed" } })
-      .catch(() => {});
-    await queueCompletedOnRead(updated);
-    // The lazy release completes the order on a read — the buyer still
-    // gets the same "Order completed" notification as a manual confirm.
-    if (updated.userId) {
-      await prisma.notification
-        .create({
-          data: {
-            userId: updated.userId,
-            title: "Order completed",
-            message: "Your order is complete. Escrow funds have been released.",
-            type: "order",
-          },
-        })
-        .catch(() => {});
+    if (claimed.count !== 1) return null; // a concurrent transition won; it owns the side effects
+    // Audit event, notification and completion email are written in the
+    // SAME transaction as the state change. There is deliberately no
+    // .catch(() => {}) swallow: order_events has no unique constraint
+    // to collide with, and if any write fails the whole release rolls
+    // back and is retried on the next read/sweep instead of leaving a
+    // completed order with a silently missing audit trail.
+    await logOrderEvent(tx, fresh.id, "system", "completed", "Escrow hold lapsed after delivery — auto-completed");
+    if (fresh.userId) {
+      await notify(tx, fresh.userId, "Order completed", "Your order is complete. Escrow funds have been released.", "order");
     }
-    return updated as unknown as T;
-  }
-  return order;
+    const released = { ...fresh, status: "Completed", escrowState: "completed", fundsReleasedAt: new Date() };
+    await queueOrderCompleted(tx, released as typeof fresh);
+    return released;
+  });
+  return (updated as unknown as T) ?? order;
 }
 
 export async function markStripePaid(sessionId: string) {

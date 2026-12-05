@@ -33,6 +33,10 @@ export interface OrderSummary {
   completed: number;
   disputed: number;
   canceled: number;
+  /** Paid-then-refunded orders (status Refunded). Counted separately so
+   *  the buckets always sum to `total` — refunded orders previously fell
+   *  into no bucket at all (WS11-F5). */
+  refunded: number;
   paidCount: number;
   paidRevenue: number;
   /** Verify / deliver / dispute — the Home "Pending Action" number. */
@@ -49,6 +53,7 @@ export function summarizeOrders(rows: OrderSummaryInput[]): OrderSummary {
     completed = 0,
     disputed = 0,
     canceled = 0,
+    refunded = 0,
     paidCount = 0,
     paidRevenue = 0,
     awaitingAction = 0;
@@ -59,7 +64,11 @@ export function summarizeOrders(rows: OrderSummaryInput[]): OrderSummary {
     if (s === "completed") completed++;
     if (s === "canceled" || s === "cancelled") canceled++;
     if (s === "disputed") disputed++;
-    if (ps === "pending_verification" || (ps === "unpaid" && s === "new order")) pending++;
+    if (s === "refunded" || ps === "refunded") refunded++;
+    // Awaiting the buyer/store on payment: verification claims, plus
+    // unpaid orders still in a live state (New Order or PREPARING) —
+    // unpaid PREPARING rows previously fell into no bucket (WS11-F5).
+    if (ps === "pending_verification" || (ps === "unpaid" && (s === "new order" || s === "preparing"))) pending++;
     if (ps === "paid" && (s === "preparing" || s === "delivering")) waiting++;
     if (ps === "paid") {
       paidCount++;
@@ -79,6 +88,7 @@ export function summarizeOrders(rows: OrderSummaryInput[]): OrderSummary {
     completed,
     disputed,
     canceled,
+    refunded,
     paidCount,
     paidRevenue: Math.round(paidRevenue * 100) / 100,
     awaitingAction,

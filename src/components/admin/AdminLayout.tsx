@@ -18,7 +18,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Zap,
   DollarSign,
   AlertCircle,
   ChevronDown,
@@ -367,8 +366,8 @@ export function AdminLayout({ children, activeTab, setActiveTab, role }: AdminLa
         <div className={`h-16 flex items-center bg-white text-slate-900 shrink-0 relative overflow-hidden transition-all duration-300 border-b border-slate-900/[0.08] ${collapsed ? 'px-4 justify-center' : 'px-5 lg:px-8'}`}>
             <div className="absolute top-0 right-0 w-32 h-32 bg-primary-500/10 blur-[40px] -mr-16 -mt-16" />
             <div className="flex items-center gap-4 relative z-10 overflow-hidden">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center shadow-cta shrink-0">
-                    <Zap size={20} className="text-white fill-white" />
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-teal-600 flex items-center justify-center shadow-cta shrink-0">
+                    <Store size={20} className="text-white" />
                 </div>
                 {!collapsed && (
                     <div className="flex flex-col">

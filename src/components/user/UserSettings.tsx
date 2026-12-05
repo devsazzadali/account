@@ -7,6 +7,7 @@ import { db } from "../../lib/dbclient";
 import { auth } from "../../lib/auth-client";
 import { toast } from "react-hot-toast";
 import { lsGet, lsSet } from "@/src/lib/storage";
+import { AvatarImage } from "../AvatarImage";
 
 export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => void } = {}) {
   const [activeTab, setActiveTab] = useState("profile");
@@ -32,17 +33,21 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
   // account; orders stay on the store's records.
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteText, setDeleteText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
   const [deleting, setDeleting] = useState(false);
 
   async function handleDeleteAccount() {
     if (deleteText !== "DELETE" || deleting) return;
     setDeleting(true);
     try {
+      // WS6-F2: the current password goes with the request so the
+      // server can remove (or permanently lock) the Neon Auth identity
+      // itself — deleting only the profile left the login alive.
       const res = await fetch("/api/me/delete", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm: "DELETE" }),
+        body: JSON.stringify({ confirm: "DELETE", password: deletePassword || undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Deletion failed");
@@ -143,6 +148,10 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
         toast.error("New passwords don't match.");
         return;
     }
+    if (newPassword.length < 8) {
+        toast.error("Your new password is too short — use at least 8 characters.");
+        return;
+    }
     if (!currentPassword) {
         toast.error("Enter your current password to set a new one.");
         return;
@@ -154,7 +163,7 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
         setCurrentPassword("");
         setNewPassword("");
         setConfirmPassword("");
-        toast.success("Password updated.");
+        toast.success("Password updated — your other devices have been signed out.");
     } catch (e: any) {
         toast.error("Could not update password: " + e.message);
     } finally {
@@ -168,19 +177,19 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
 
     setSaving(true);
     try {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `${user.id}-${Math.random()}.${fileExt}`;
-        const filePath = `avatars/${fileName}`;
-
-        const { error: uploadError } = await db.storage
-            .from('profiles')
-            .upload(filePath, file);
+        // FIX-3 (WS16-F1 second bug): persist the URL the SERVER returns
+        // from /api/upload (data.path). The old code discarded it and
+        // saved a locally-invented `avatars/<id>-<random>.<ext>` path via
+        // getPublicUrl() — a URL that never existed, so the saved avatar
+        // 404'd forever even when the upload itself succeeded.
+        const fileName = file.name || "avatar";
+        const { data, error: uploadError } = await db.storage
+            .from('avatars')
+            .upload(fileName, file);
 
         if (uploadError) throw uploadError;
-
-        const { data: { publicUrl } } = db.storage
-            .from('profiles')
-            .getPublicUrl(filePath);
+        const publicUrl = data?.path;
+        if (!publicUrl) throw new Error("Upload failed");
 
         setAvatarUrl(publicUrl);
         await db.from('profiles').update({ avatar_url: publicUrl }).eq('id', user.id);
@@ -266,11 +275,7 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                                 <div className="flex flex-col md:flex-row items-center gap-10 mb-16 relative z-10">
                                     <div className="relative group">
                                         <div className="w-36 h-36 rounded-[3rem] bg-slate-100 border-4 border-white shadow-2xl overflow-hidden relative ring-4 ring-slate-50 transition-all group-hover:ring-primary-100">
-                                            {avatarUrl ? (
-                                                <img src={avatarUrl} alt="User" className="w-full h-full object-cover" />
-                                            ) : (
-                                                <div className="w-full h-full bg-primary-600 flex items-center justify-center"><span className="text-white font-black text-5xl uppercase">{(username || "U").charAt(0)}</span></div>
-                                            )}
+<AvatarImage src={avatarUrl} name={username || "U"} className="w-full h-full object-cover" initialClassName="text-5xl" />
                                             <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white">
                                                 <Camera className="mb-2" size={24} />
                                                 <span className="text-[10px] font-black uppercase tracking-widest">Update</span>
@@ -370,6 +375,8 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                                         <div>
                                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">New Password</label>
                                             <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-[1.5rem] px-8 py-5 text-sm focus:border-primary-500 transition-all shadow-inner" placeholder="••••••••" />
+                                            {/* WS16-F6: the rule is shown BEFORE it can be failed. */}
+                                            <p className="text-[11px] leading-relaxed text-slate-500 font-medium ml-1 mt-2">Use at least 8 characters. A longer mix of letters, numbers and symbols is stronger.</p>
                                         </div>
                                         <div className="space-y-3">
                                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Confirm New Password</label>
@@ -379,6 +386,12 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                                     <button onClick={handleChangePassword} disabled={saving || !newPassword} className="px-10 py-5 bg-primary-600 text-white font-black text-[12px] uppercase tracking-widest rounded-[1.5rem] hover:opacity-90 transition-all flex items-center gap-3 shadow-xl">
                                         Update Password <Key size={16} className="text-white" />
                                     </button>
+                                    {/* WS5-F11 / WS16-F5: the change now revokes
+                                        other sessions (auth-client passes
+                                        revokeOtherSessions: true) — say so. */}
+                                    <p className="text-[12px] text-slate-500 font-medium leading-relaxed">
+                                        Changing your password signs you out on your other devices — you will stay signed in here.
+                                    </p>
                                 </div>
 
                                 <div className="p-8 bg-primary-700 rounded-[2.5rem] text-white flex flex-col md:flex-row items-center justify-between gap-8 border border-white/5 relative z-10">
@@ -401,12 +414,12 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                                     <AlertCircle size={18} /> Danger Zone
                                 </h4>
                                 <p className="text-[14px] text-slate-500 font-medium leading-relaxed max-w-xl mb-8">
-                                    Deleting your account removes your name, username and profile details and
-                                    permanently closes the account. Your past orders stay on the store&rsquo;s
+                                    Deleting your account removes your name, username and profile details,
+                                    permanently disables your sign-in and closes the account. Your past orders stay on the store&rsquo;s
                                     records. Deletion is not possible while your wallet holds a balance or an
                                     order is still in progress. This cannot be undone.
                                 </p>
-                                <button onClick={() => { setDeleteText(""); setDeleteOpen(true); }} className="px-10 py-5 bg-red-600 text-white font-black text-[12px] uppercase tracking-widest rounded-[1.5rem] hover:bg-red-700 transition-all shadow-xl">
+                                <button onClick={() => { setDeleteText(""); setDeletePassword(""); setDeleteOpen(true); }} className="px-10 py-5 bg-red-600 text-white font-black text-[12px] uppercase tracking-widest rounded-[1.5rem] hover:bg-red-700 transition-all shadow-xl">
                                     Delete My Account
                                 </button>
                             </div>
@@ -419,7 +432,7 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                                 <Wallet size={40} className="text-slate-300" />
                             </div>
                             <h3 className="text-2xl font-black text-slate-900 mb-3">Billing &amp; Payments</h3>
-                            <p className="text-slate-500 max-w-sm mx-auto mb-10 font-medium leading-relaxed">Card payments are processed by Stripe — your card data never touches our servers. Your store wallet balance, top-ups and ledger live in the Wallet panel.</p>
+                            <p className="text-slate-500 max-w-sm mx-auto mb-10 font-medium leading-relaxed">Payments are manual: you top up your store wallet by bank transfer, Wise or Payoneer, submit your transfer reference, and the balance is credited once the store verifies it. Your wallet balance, top-up claims and ledger live in the Wallet panel.</p>
                             <button onClick={handleOpenWallet} className="px-10 py-5 bg-primary-600 text-white rounded-[2rem] font-black text-[13px] uppercase tracking-widest hover:opacity-90 transition-all shadow-2xl">Open My Wallet</button>
                         </motion.div>
                     )}
@@ -436,7 +449,7 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                                 {[
                                     { title: "Order Updates", desc: "A notification when your order is placed, paid, delivered, completed, cancelled or refunded." },
                                     { title: "Support Replies", desc: "A notification when our support team replies to your message." },
-                                    { title: "Wallet Credits", desc: "A notification whenever money lands in your wallet — a card top-up or a refund." }
+                                    { title: "Wallet Credits", desc: "A notification whenever money lands in your wallet — a verified top-up or a refund." }
                                 ].map((item, i) => (
                                     <div key={i} className="flex items-center justify-between gap-4 p-8 bg-slate-50 border border-slate-100 rounded-[2.5rem]">
                                         <div className="max-w-[75%]">
@@ -461,9 +474,19 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                     <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="relative w-full max-w-md bg-white rounded-[2rem] shadow-2xl p-8">
                         <h3 className="text-xl font-black text-slate-900 mb-2">Delete your account?</h3>
                         <p className="text-[13px] text-slate-500 font-medium leading-relaxed mb-6">
-                            Your profile details will be removed and the account permanently closed.
-                            Past orders remain on the store&rsquo;s records. Type <span className="font-black text-red-600">DELETE</span> to confirm.
+                            Your profile details will be removed, your sign-in will be permanently
+                            disabled, and the account closed. Past orders remain on the store&rsquo;s
+                            records. Type <span className="font-black text-red-600">DELETE</span> to confirm.
                         </p>
+                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-2">Current password (if you signed up with one)</label>
+                        <input
+                            type="password"
+                            autoComplete="current-password"
+                            value={deletePassword}
+                            onChange={(e) => setDeletePassword(e.target.value)}
+                            placeholder="Your current password"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold focus:border-red-400 mb-4"
+                        />
                         <input
                             value={deleteText}
                             onChange={(e) => setDeleteText(e.target.value)}

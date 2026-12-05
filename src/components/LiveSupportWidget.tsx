@@ -3,9 +3,10 @@
 // AccountStoreOne — floating support chat (ধাপ ৫ক redesign).
 //
 // Rules this component now follows:
-//  - SIGNED-IN ONLY. The widget renders nothing until a real Neon Auth
-//    session exists, and it disappears again on sign-out. There is no
-//    "Guest" identity anywhere: the thread is addressed by the signed-in
+//  - MESSAGING IS SIGNED-IN ONLY. There is no "Guest" identity anywhere:
+//    the thread is addressed by the signed-in profile's username. Guests
+//    see the launcher, and opening it shows an honest sign-in prompt
+//    (WS9-F9) instead of a composer that would swallow their message.
 //    profile's username (resolved from the session, never localStorage),
 //    and the server independently forces/ scopes message rows to that
 //    same profile — unauthenticated calls to /api/db/messages are 401.
@@ -31,7 +32,8 @@
 //    know that, so it doesn't pretend to.
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { MessageSquare, X, Send, Loader2, Paperclip } from "lucide-react";
+import Link from "next/link";
+import { MessageSquare, X, Send, Loader2, Paperclip, LogIn } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
@@ -215,9 +217,74 @@ export function LiveSupportWidget({ storeName }: { storeName: string }) {
     }
   }
 
-  // Guests (and the brief moment before the session resolves) get
-  // nothing at all — no launcher, no panel, no code path.
-  if (!sessionUserId || !username) return null;
+  // While the session is still resolving, render nothing yet.
+  if (sessionUserId === undefined) return null;
+
+  // Guests (WS9-F9): the launcher IS shown, and opening it explains
+  // that support chat needs a sign-in — with a real sign-in action.
+  // (The previous build let guests type into a composer that silently
+  // swallowed their messages; this one never pretends to accept a
+  // message it cannot send.)
+  if (!sessionUserId) {
+    const guestInitial = (storeName || "S").trim().charAt(0).toUpperCase() || "S";
+    return (
+      <div className="fixed bottom-[5.75rem] right-3 sm:right-5 md:bottom-5 z-[2000] font-sans flex flex-col items-end gap-3">
+        <AnimatePresence>
+          {isOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.96, transformOrigin: "bottom right" }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.96 }}
+              className="w-[min(360px,calc(100vw-1.5rem))] bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+            >
+              <div className="px-5 py-4 bg-white border-b border-slate-100 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-primary-500 text-white flex items-center justify-center font-black text-[15px] shrink-0">
+                  {guestInitial}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-[15px] font-extrabold tracking-tight text-slate-900 truncate">{storeName}</h3>
+                  <p className="text-[11px] text-slate-500 leading-snug">Customer support</p>
+                </div>
+                <button
+                  onClick={() => setIsOpen(false)}
+                  aria-label="Close support chat"
+                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-50 rounded-xl transition-all shrink-0"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="p-5 text-center">
+                <p className="text-[13.5px] font-bold text-slate-800">Sign in to chat with support</p>
+                <p className="text-[12.5px] text-slate-500 leading-relaxed mt-1.5">
+                  Support chat is tied to your account, so the store can see your orders and reply in
+                  one thread. Sign in and this chat opens right away — the same conversation continues
+                  in your dashboard Messages.
+                </p>
+                <Link
+                  href={`/login?next=${encodeURIComponent("/dashboard?tab=messages")}`}
+                  className="btn-primary mt-4 w-full py-3 rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center justify-center gap-2"
+                >
+                  <LogIn size={14} /> Sign in to chat
+                </Link>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => setIsOpen((o) => !o)}
+          aria-label={isOpen ? "Close support chat" : "Chat with support"}
+          className="relative w-[52px] h-[52px] bg-primary-500 hover:bg-primary-600 text-white rounded-full flex items-center justify-center shadow-lg shadow-primary-500/30 transition-colors"
+        >
+          {isOpen ? <X size={24} /> : <MessageSquare size={24} />}
+        </motion.button>
+      </div>
+    );
+  }
+
+  // Signed in but the profile username has not resolved yet.
+  if (!username) return null;
 
   const initial = (storeName || "S").trim().charAt(0).toUpperCase() || "S";
 

@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { ArrowUp, Zap, ShieldCheck } from "lucide-react";
-import { BrandWordmark, DEFAULT_STORE_NAME } from "./BrandMark";
+import { BrandTile, BrandWordmark, DEFAULT_STORE_NAME } from "./BrandMark";
 
 export function Footer({
   brand,
@@ -24,17 +24,7 @@ export function Footer({
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 md:mb-16 pb-10 md:pb-12 border-b border-slate-100">
           <div className="mb-8 md:mb-0">
             <div className="flex items-center gap-2 mb-4">
-              {brand?.logoUrl ? (
-                <img
-                  src={brand.logoUrl}
-                  alt={brand.name}
-                  className="w-10 h-10 rounded-xl object-cover shadow-card ring-1 ring-slate-900/[0.06]"
-                />
-              ) : (
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center shadow-cta">
-                  <Zap className="w-6 h-6 text-white fill-current" />
-                </div>
-              )}
+              <BrandTile size={40} logoUrl={brand?.logoUrl} name={brand?.name} />
               <span className="text-2xl font-display font-bold tracking-tight text-slate-900">
                 <BrandWordmark
                   brand={brand}
@@ -45,7 +35,7 @@ export function Footer({
             </div>
             <p className="text-slate-500 text-sm max-w-md leading-relaxed">
               {brand?.footerTagline ??
-                "Premium digital accounts and subscriptions from a single verified seller — every order protected by escrow until delivery is confirmed."}
+                "Premium digital accounts and subscriptions from a single verified seller — every order protected by escrow, released 48 hours after delivery."}
             </p>
           </div>
 
@@ -69,6 +59,7 @@ export function Footer({
             </h3>
             <ul className="space-y-4 text-slate-500 text-sm">
               <li><Link href="/about" className="inline-block py-2.5 hover:text-primary-600 transition-colors">About Us</Link></li>
+              <li><Link href="/pricing" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Pricing</Link></li>
               <li><Link href="/" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Browse Products</Link></li>
               <li><Link href="/signup" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Create Account</Link></li>
               <li><Link href="/dashboard" className="inline-block py-2.5 hover:text-primary-600 transition-colors">My Dashboard</Link></li>
@@ -101,7 +92,7 @@ export function Footer({
               <ShieldCheck className="w-8 h-8 text-primary-600" />
             </div>
             <h4 className="font-display font-bold text-slate-900 mb-2">Escrow Protected</h4>
-            <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold leading-relaxed">Payment held until<br />delivery is confirmed</p>
+            <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold leading-relaxed">Payment held in escrow —<br />released 48 hours after delivery</p>
           </div>
         </div>
 
@@ -120,9 +111,14 @@ export function Footer({
         </div>
       </div>
 
+      {/* Scroll-top sits ABOVE the support-chat launcher in the
+          bottom-right stack (WS9-F4) so the two never overlap or cover
+          page content: mobile chat is at bottom-[5.75rem] (+52px),
+          desktop at bottom-5 (+52px). */}
       <button
         onClick={scrollToTop}
-        className="fixed bottom-24 right-4 sm:right-6 md:bottom-10 md:right-10 w-11 h-11 sm:w-14 sm:h-14 bg-gradient-to-br from-primary-500 to-primary-700 text-white rounded-2xl shadow-cta hover:shadow-glow hover:scale-110 active:scale-95 transition-all duration-300 z-50 flex items-center justify-center group"
+        aria-label="Back to top"
+        className="fixed bottom-40 right-3 sm:right-5 md:bottom-[5.75rem] md:right-5 w-11 h-11 sm:w-14 sm:h-14 bg-gradient-to-br from-primary-500 to-primary-700 text-white rounded-2xl shadow-cta hover:shadow-glow hover:scale-110 active:scale-95 transition-all duration-300 z-50 flex items-center justify-center group"
       >
         <ArrowUp className="w-6 h-6 group-hover:-translate-y-1 transition-transform" />
       </button>

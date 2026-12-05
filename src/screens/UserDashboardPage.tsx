@@ -13,6 +13,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { UserMessages } from "../components/user/UserMessages";
+import { ProductImage } from "../components/ProductImage";
+import { AvatarImage } from "../components/AvatarImage";
 import { UserSettings } from "../components/user/UserSettings";
 import { WalletDashboard } from "../components/user/WalletDashboard";
 import { lsClear } from "@/src/lib/storage";
@@ -169,11 +171,7 @@ export function UserDashboardPage() {
            ) : (
            <div className="flex items-center gap-4 mb-4 lg:mb-8 p-4 bg-gradient-to-br from-primary-50/90 via-white to-white rounded-3xl border border-primary-100/80 shadow-card">
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary-500 to-teal-500 flex items-center justify-center text-white shadow-lg shadow-primary-500/20 shrink-0 overflow-hidden">
-                 {profile?.avatar_url ? (
-                    <img src={profile.avatar_url} className="w-full h-full object-cover rounded-2xl" alt="" />
-                 ) : (
-                    <span className="text-white font-black text-xl uppercase">{(profile?.username || "U").charAt(0)}</span>
-                 )}
+<AvatarImage src={profile?.avatar_url} name={profile?.username || "U"} className="w-full h-full object-cover rounded-2xl" initialClassName="text-xl" />
               </div>
               <div className="min-w-0">
                  <h4 className="text-[16px] font-black text-slate-900 truncate">{profile?.full_name || profile?.username}</h4>
@@ -350,7 +348,7 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
              {orders.slice(0, 4).map((order: any) => (
                 <Link key={order.id} href={`/order/${order.id}`} className="flex items-center justify-between gap-4 p-4 sm:p-5 bg-slate-50/70 rounded-3xl border border-slate-900/[0.05] hover:bg-white hover:border-primary-300 hover:shadow-card transition-all">
                    <div className="flex items-center gap-4 min-w-0">
-                      <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0"><img src={order.products?.image} className="w-full h-full object-cover" alt="" /></div>
+                      <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0"><ProductImage src={order.products?.image} className="w-full h-full object-cover" alt="" /></div>
                       <div className="min-w-0">
                          <div className="text-[14px] font-black text-slate-900 truncate">{order.products?.title}</div>
                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">#{orderCode(order.id)} · {new Date(order.created_at).toLocaleDateString()}</div>
@@ -434,7 +432,7 @@ function OrderManifest({ orders }: any) {
                 <div className="flex flex-col md:flex-row items-center justify-between gap-6">
                    <div className="flex items-center gap-6">
                       <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
-                         <img src={order.products?.image} className="w-full h-full object-cover" alt="" />
+                         <ProductImage src={order.products?.image} className="w-full h-full object-cover" alt="" />
                       </div>
                       <div>
                          <h4 className="text-lg font-black text-slate-900">{order.products?.title}</h4>

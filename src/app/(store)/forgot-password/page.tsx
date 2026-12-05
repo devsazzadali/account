@@ -5,22 +5,35 @@ import Link from "next/link";
 import { Mail, ArrowLeft, Loader2, CheckCircle2 } from "lucide-react";
 import { auth } from "@/src/lib/auth-client";
 import { toast } from "react-hot-toast";
+import { useHydrated, useRedirectIfAuthed, FormError, AuthNoscript } from "@/src/lib/auth-ui";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const hydrated = useHydrated();
+  // PA-2 / WS5-F7: already signed in → straight to the dashboard.
+  useRedirectIfAuthed();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!email.includes("@")) { toast.error("Enter a valid email address"); return; }
+    if (busy) return;
+    setFormError(null);
+    if (!email.includes("@")) {
+      setFormError("Enter a valid email address");
+      toast.error("Enter a valid email address");
+      return;
+    }
     setBusy(true);
     try {
       const { error } = await auth.resetPasswordForEmail(email);
       if (error) throw error;
       setSent(true);
     } catch (err: any) {
-      toast.error(err.message || "Could not send the reset email");
+      const message = err.message || "Could not send the reset email";
+      setFormError(message);
+      toast.error(message);
     } finally {
       setBusy(false);
     }
@@ -51,16 +64,27 @@ export default function ForgotPasswordPage() {
             <p className="text-sm text-slate-500 font-medium leading-relaxed mb-8">
               Enter the email you signed up with and we will send you a secure link to set a new password.
             </p>
+            <AuthNoscript />
             <form onSubmit={submit} className="space-y-4">
+              <FormError message={formError} />
               <input
                 type="email"
+                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-6 py-4 text-sm font-medium focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all"
+                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-6 py-4 text-sm font-medium placeholder:text-slate-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all"
               />
-              <button disabled={busy} className="w-full py-4 bg-primary-600 text-white rounded-2xl font-black text-[12px] uppercase tracking-widest hover:bg-primary-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
-                {busy ? <Loader2 size={16} className="animate-spin" /> : "Send Reset Link"}
+              <button disabled={!hydrated || busy} className="w-full py-4 bg-primary-600 text-white rounded-2xl font-black text-[12px] uppercase tracking-widest hover:bg-primary-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
+                {busy ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" /> Sending…
+                  </>
+                ) : !hydrated ? (
+                  "Loading…"
+                ) : (
+                  "Send Reset Link"
+                )}
               </button>
             </form>
           </>

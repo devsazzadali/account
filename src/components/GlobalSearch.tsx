@@ -7,6 +7,7 @@ import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
 import Link from "next/link";
 import { lsGet, lsSet, lsRemove } from "@/src/lib/storage";
+import { ProductImage } from "./ProductImage";
 
 interface SearchResult {
   id: string;
@@ -46,12 +47,23 @@ export function GlobalSearch({ onClose }: { onClose?: () => void }) {
 
     debounceRef.current = setTimeout(async () => {
       setLoading(true);
-      const { data } = await db
-        .from("products")
-        .select("id, title, price, image, category")
-        .ilike("title", `%${query}%`)
-        .limit(6);
-      setResults(data || []);
+      // ONE match rule for every search surface (WS1/WS15-F14): the
+      // in-page storefront search matches title OR category over the
+      // active catalog, so this modal does exactly the same — a
+      // "Netflix" query finds the Netflix category's products here too,
+      // not only titles containing the word.
+      const [byTitle, byCategory] = await Promise.all([
+        db.from("products").select("id, title, price, image, category").eq("is_active", true).ilike("title", `%${query}%`).limit(8),
+        db.from("products").select("id, title, price, image, category").eq("is_active", true).ilike("category", `%${query}%`).limit(8),
+      ]);
+      const seen = new Set<string>();
+      const merged: SearchResult[] = [];
+      for (const r of [...(byTitle.data || []), ...(byCategory.data || [])]) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        merged.push(r);
+      }
+      setResults(merged.slice(0, 8));
       setLoading(false);
     }, 300);
   }, [query]);
@@ -119,7 +131,7 @@ export function GlobalSearch({ onClose }: { onClose?: () => void }) {
                         onClick={() => { saveHistory(r.title); onClose?.(); }}
                         className="flex items-center gap-4 p-3 rounded-2xl hover:bg-slate-50 transition-all group"
                       >
-                        <img src={r.image} className="w-12 h-12 rounded-xl object-cover border border-slate-100" />
+                        <ProductImage src={r.image} alt="" className="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0" />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold text-slate-900 truncate group-hover:text-primary-600 transition-colors">{r.title}</p>
                           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{r.category}</p>

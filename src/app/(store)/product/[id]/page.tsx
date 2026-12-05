@@ -3,7 +3,27 @@ import { notFound } from "next/navigation";
 import { ProductDetailsPage } from "@/src/screens/ProductDetailsPage";
 import { JsonLd } from "@/src/components/seo/JsonLd";
 import { getProductById, getProductRating, getCategoryFaqs } from "@/src/lib/store-data";
-import { productJsonLd, breadcrumbJsonLd, OG_IMAGE } from "@/src/lib/seo";
+import { productJsonLd, breadcrumbJsonLd, OG_IMAGE, SITE_URL } from "@/src/lib/seo";
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+/**
+ * FIX-3 (2026-12-05, WS10): the og:image must be an ABSOLUTE URL pointing
+ * at a file that actually exists. Product.image values are site-relative
+ * (/covers/z2u/…); when the cover file is absent from public/ (or the
+ * value is empty), fall back to the site OG image (a generated route
+ * that always exists) — never emit a relative or dead og:image.
+ */
+function ogImageFor(image: string | null): string {
+  if (image) {
+    if (/^https?:\/\//.test(image)) return image;
+    const rel = image.replace(/^\//, "");
+    if (existsSync(path.join(process.cwd(), "public", rel))) {
+      return `${SITE_URL}/${rel}`;
+    }
+  }
+  return `${SITE_URL}${OG_IMAGE}`;
+}
 
 // Product data must be fresh (stock/price) — render per request.
 export const dynamic = "force-dynamic";
@@ -46,13 +66,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       url: `/product/${product.id}`,
       // Page-level openGraph replaces the layout's in Next 15 — always
       // set images explicitly, falling back to the site OG image.
-      images: [{ url: product.image ?? OG_IMAGE, alt: product.title }],
+      images: [{ url: ogImageFor(product.image), alt: product.title }],
     },
     twitter: {
       card: "summary_large_image",
       title: `${product.title} | Account Store One`,
       description,
-      images: [product.image ?? OG_IMAGE],
+      images: [ogImageFor(product.image)],
     },
   };
 }
@@ -97,8 +117,7 @@ export default async function ProductPage({ params }: Props) {
         initialProduct={{
           id: product.id,
           title: product.title,
-          sold: product.sold,
-          acquisitions: product.acquisitions,
+          salesCount: product.salesCount,
           price: product.price,
           image: product.image ?? "",
           badge: product.badge ?? "",

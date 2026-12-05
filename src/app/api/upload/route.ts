@@ -1,26 +1,25 @@
 // AccountStoreOne — file uploads (avatars, product images, message files).
-// LOCAL STORAGE: files are written under public/uploads/<bucket>/ and served
-// as static assets. This proves the full upload flow on the local server.
-// ⚠️ PRODUCTION CHOICE (documented in COMPLETION_REPORT.md): Vercel's
-// filesystem is ephemeral, so before/at launch this route should be swapped
-// for Vercel Blob (same request/response contract).
+// FIX-3 (2026-12-05, WS16-F1 / WS6-F13 / WS15-F16): storage is now the
+// DATABASE (Prisma `Upload` model, bytes in Postgres), served by
+// /api/uploads/[id]. The previous implementation wrote to
+// public/uploads/ on the server filesystem — on Vercel that filesystem
+// is ephemeral/read-only, so mkdir/writeFile threw and EVERY upload
+// returned a bare 500 with an empty body (the designed validations were
+// never even reached for real users). The request/response contract is
+// unchanged: POST multipart { file, bucket? } → 201 { url }.
+//
+// The `bucket` form field is kept as the upload's PURPOSE and drives
+// the serving route's access control:
+//   avatars | profiles | branding → public read (they render publicly)
+//   messages                      → uploader, thread participants, staff
+//   proofs                        → uploader, the order's buyer, staff
+//   anything else ("misc")        → uploader or staff only
 
 import { getSessionContext, unauthorized } from "@/src/lib/auth-server";
-import { writeFile, mkdir } from "node:fs/promises";
-import path from "node:path";
-import crypto from "node:crypto";
+import { prisma } from "@/src/lib/db";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain"]);
-
-const EXT_BY_TYPE: Record<string, string> = {
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/webp": ".webp",
-  "image/gif": ".gif",
-  "application/pdf": ".pdf",
-  "text/plain": ".txt",
-};
 
 /** Magic-byte sniffing for the allowed types. Returns the real type or null. */
 function sniffType(b: Buffer): string | null {
@@ -38,25 +37,39 @@ function sniffType(b: Buffer): string | null {
 export async function POST(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
-  const form = await req.formData().catch(() => null);
-  const file = form?.get("file");
-  const bucket = String(form?.get("bucket") || "misc").replace(/[^a-z0-9_-]/gi, "").slice(0, 32) || "misc";
-  if (!(file instanceof File)) return Response.json({ error: "No file provided" }, { status: 400 });
-  if (file.size > MAX_BYTES) return Response.json({ error: "File is larger than 5 MB" }, { status: 413 });
-  if (!ALLOWED.has(file.type)) return Response.json({ error: `File type ${file.type || "unknown"} is not allowed` }, { status: 415 });
+  try {
+    const form = await req.formData().catch(() => null);
+    const file = form?.get("file");
+    // "bucket" is the historical field name; "purpose" is accepted too.
+    const purpose =
+      String(form?.get("purpose") || form?.get("bucket") || "misc").replace(/[^a-z0-9_-]/gi, "").slice(0, 32) || "misc";
+    if (!(file instanceof File)) return Response.json({ error: "No file provided" }, { status: 400 });
+    if (file.size > MAX_BYTES) return Response.json({ error: "File is larger than 5 MB" }, { status: 413 });
+    if (!ALLOWED.has(file.type)) return Response.json({ error: `File type ${file.type || "unknown"} is not allowed` }, { status: 415 });
 
-  // Verify the CONTENT, not just the client-declared MIME type — a renamed
-  // executable must not pass as an image. The saved extension comes from the
-  // verified type, never from the uploaded filename.
-  const bytes = Buffer.from(await file.arrayBuffer());
-  const sniffed = sniffType(bytes);
-  if (!sniffed || sniffed !== file.type) {
-    return Response.json({ error: "File content does not match its declared type" }, { status: 415 });
+    // Verify the CONTENT, not just the client-declared MIME type — a renamed
+    // executable must not pass as an image. The stored type comes from the
+    // verified type, never from the uploaded filename.
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const sniffed = sniffType(bytes);
+    if (!sniffed || sniffed !== file.type) {
+      return Response.json({ error: "File content does not match its declared type" }, { status: 415 });
+    }
+
+    const upload = await prisma.upload.create({
+      data: {
+        ownerId: ctx.user.id,
+        purpose,
+        mime: sniffed,
+        size: bytes.length,
+        bytes,
+      },
+      select: { id: true },
+    });
+    return Response.json({ url: `/api/uploads/${upload.id}` }, { status: 201 });
+  } catch (err) {
+    // Never a bare 500 again: the client (and support) get a real message.
+    console.error("upload failed", err);
+    return Response.json({ error: "Upload failed on the server — please try again" }, { status: 500 });
   }
-  const ext = EXT_BY_TYPE[sniffed];
-  const name = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-  const dir = path.join(process.cwd(), "public", "uploads", bucket);
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, name), bytes);
-  return Response.json({ url: `/uploads/${bucket}/${name}` }, { status: 201 });
 }

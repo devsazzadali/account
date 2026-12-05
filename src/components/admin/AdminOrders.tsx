@@ -30,6 +30,7 @@ import {
 import { db } from "../../lib/dbclient";
 import { auth } from "../../lib/auth-client";
 import { AdminOrderDetails } from "./AdminOrderDetails";
+import { ProductImage } from "../ProductImage";
 import { lsGet, lsRemove } from "@/src/lib/storage";
 
 export function AdminOrders({ setActiveTab }: { setActiveTab?: (tab: string) => void }) {
@@ -433,7 +434,7 @@ function OrderRow({ order, onDetail }: { order: any, onDetail: () => void, key?:
         {/* Product (col-span-4) */}
         <div className="md:col-span-4 flex items-center gap-4 min-w-0">
           <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-900/[0.06] ring-1 ring-slate-900/[0.04] overflow-hidden shrink-0 shadow-card relative">
-            <img src={order.product_image || "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80&w=200&auto=format&fit=crop"} alt="" className="w-full h-full object-cover" />
+            <ProductImage src={order.product_image} alt="" className="w-full h-full object-cover" />
           </div>
           <div className="min-w-0">
             <h4 className="font-bold text-slate-900 text-[13px] leading-tight truncate mb-1">{order.product_title || 'Netflix Premium 1 Month'}</h4>

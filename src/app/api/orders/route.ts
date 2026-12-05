@@ -5,18 +5,61 @@
 // GET  /api/orders → the signed-in user's orders (admins: all, ?limit=).
 
 import { after } from "next/server";
+import { Prisma } from "@prisma/client";
 import { getSessionContext, unauthorized, isResponse, requireAdmin } from "@/src/lib/auth-server";
-import { createOrder, payOrderWithWallet, maybeReleaseEscrow, ServiceError } from "@/src/lib/order-service";
+import { createOrder, maybeReleaseEscrow, ServiceError } from "@/src/lib/order-service";
 import { flushEmailOutbox } from "@/src/lib/mailer";
 import { prisma } from "@/src/lib/db";
 import { serializeRow, serializeRows } from "@/src/lib/serialize";
 import { orderCode } from "@/src/lib/order-ref";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function orderResponse(orderId: string, status: number) {
+  const withProduct = await prisma.order.findUnique({ where: { id: orderId }, include: { product: true } });
+  const shaped = serializeRow(withProduct as unknown as Record<string, unknown>);
+  const { product, ...rest } = shaped;
+  // after(): the flush must survive the response on serverless — a
+  // bare fire-and-forget promise can be frozen once the response is
+  // sent, leaving queued mail "pending" forever.
+  after(() => flushEmailOutbox());
+  return Response.json({ order: { ...rest, order_number: orderCode(orderId), products: product } }, { status });
+}
+
+/** The existing order for an idempotency key, shaped as a replay
+ *  response — or an error response if the key belongs to another buyer. */
+async function replayResponse(key: string, userId: string) {
+  const existing = await prisma.order.findUnique({ where: { idempotencyKey: key }, select: { id: true, userId: true } });
+  if (!existing) return null;
+  if (existing.userId !== userId) {
+    return Response.json({ error: "This checkout key was already used by another account" }, { status: 409 });
+  }
+  return orderResponse(existing.id, 200);
+}
+
 export async function POST(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized("Please sign in to place an order");
+  // WS15-F1: Idempotency-Key header (also accepted in the JSON body for
+  // non-browser API clients). orders.idempotency_key is a UUID column,
+  // so a malformed key is rejected instead of failing the insert.
   const body = await req.json().catch(() => ({}));
+  const rawKey = req.headers.get("idempotency-key") || body.idempotency_key || body.idempotencyKey || null;
+  const idempotencyKey = rawKey ? String(rawKey) : undefined;
+  if (idempotencyKey && !UUID_RE.test(idempotencyKey)) {
+    return Response.json({ error: "Idempotency-Key must be a UUID" }, { status: 400 });
+  }
   try {
+    // Replay fast path: same key + same buyer → the existing order,
+    // 200, with no new order, debit or reservation.
+    if (idempotencyKey) {
+      const replay = await replayResponse(idempotencyKey, ctx.user.id);
+      if (replay) return replay;
+    }
+    const wantsWallet = body.payment_method === "wallet" || body.paymentMethod === "wallet" || body.payWithWallet === true || body.pay_with_wallet === true;
+    // WS15-F2: wallet payment runs INSIDE createOrder's transaction —
+    // create + pay commit together or not at all. Free orders settle
+    // inside createOrder too and never touch the wallet rail.
     const order = await createOrder({
       userId: ctx.user.id,
       username: ctx.profile.username || ctx.user.email.split("@")[0],
@@ -27,24 +70,17 @@ export async function POST(req: Request) {
       variantLabel: body.variant_label || body.variantLabel || undefined,
       couponCode: body.coupon_code || body.couponCode || undefined,
       intakeData: body.intake_data ?? body.intakeData,
+      idempotencyKey,
+      payWithWallet: wantsWallet,
     });
-    let final = order;
-    // Free orders (total $0.00) are already settled inside createOrder —
-    // never run them through the wallet rail (no wallet transaction may
-    // exist for a free order, and payOrderWithWallet would 409 on the
-    // already-paid state).
-    if (order.paymentStatus !== "paid" && (body.payment_method === "wallet" || body.paymentMethod === "wallet" || body.payWithWallet === true || body.pay_with_wallet === true)) {
-      final = (await payOrderWithWallet(order.id, ctx.user.id)) as typeof order;
-    }
-    const withProduct = await prisma.order.findUnique({ where: { id: final.id }, include: { product: true } });
-    const shaped = serializeRow(withProduct as unknown as Record<string, unknown>);
-    const { product, ...rest } = shaped;
-    // after(): the flush must survive the response on serverless — a
-    // bare fire-and-forget promise can be frozen once the response is
-    // sent, leaving queued mail "pending" forever.
-    after(() => flushEmailOutbox());
-    return Response.json({ order: { ...rest, order_number: orderCode(final.id), products: product } }, { status: 201 });
+    return await orderResponse(order.id, 201);
   } catch (err) {
+    // Lost a same-key race: the unique index rejected our insert while
+    // a concurrent twin committed. That is a replay, not a failure.
+    if (idempotencyKey && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const replay = await replayResponse(idempotencyKey, ctx.user.id).catch(() => null);
+      if (replay) return replay;
+    }
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });
     return Response.json({ error: err instanceof Error ? err.message : "Order failed" }, { status: 500 });
   }

@@ -78,7 +78,11 @@ export function InvoicePage() {
   const subtotal = total + discount - fee;
   const unit = order.quantity > 0 ? subtotal / order.quantity : subtotal;
   const storeName = store?.store_name || "Account Store One";
-  const supportEmail = store?.support_email || "";
+  // Never print a placeholder address (WS6-F9): a configured email
+  // ending in `.example` is not deliverable — the invoice then points
+  // at the Messages route instead of an address that bounces.
+  const rawSupportEmail = String(store?.support_email || "").trim();
+  const supportEmail = rawSupportEmail.toLowerCase().endsWith(".example") ? "" : rawSupportEmail;
 
   return (
     <div className="min-h-screen bg-slate-100 py-10 px-4 print:bg-white print:py-0">
@@ -182,7 +186,9 @@ export function InvoicePage() {
               Order status: {order.status}.
               {order.delivered_at ? ` Delivered ${new Date(order.delivered_at).toLocaleString()}.` : ""}
               {" "}Payment is held in escrow and released on your confirmation or 48 hours after delivery.
-              Questions? Reply in your order messages or contact {supportEmail || "store support"}.
+              {supportEmail
+                ? <> Questions? Reply in your order messages or contact {supportEmail}.</>
+                : <> Questions? Reply in your order messages — open Messages in your dashboard and the store team will answer there.</>}
             </p>
             <p className="mt-2">Thank you for your purchase.</p>
           </div>

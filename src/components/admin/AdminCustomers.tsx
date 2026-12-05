@@ -11,6 +11,7 @@ import { auth } from "../../lib/auth-client";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "react-hot-toast";
 import { lsGet, lsSet } from "@/src/lib/storage";
+import { AvatarImage } from "../AvatarImage";
 
 
 export function AdminCustomers({ setActiveTab }: { setActiveTab?: (tab: string) => void }) {
@@ -180,11 +181,7 @@ export function AdminCustomers({ setActiveTab }: { setActiveTab?: (tab: string) 
                     <td className="px-8 py-5">
                       <div className="flex items-center gap-4">
                         <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 shadow-sm relative">
-                          {profile.avatar_url ? (
-                            <img src={profile.avatar_url} className="w-full h-full object-cover" alt="" />
-                          ) : (
-                            <div className="w-full h-full bg-primary-600 flex items-center justify-center"><span className="text-white font-black text-sm uppercase">{(profile.username || "?").charAt(0)}</span></div>
-                          )}
+<AvatarImage src={profile.avatar_url} name={profile.username || "?"} className="w-full h-full object-cover" initialClassName="text-sm" />
                           <div className={`absolute bottom-0 right-0 w-2.5 h-2.5 ${profile.is_premium ? 'bg-amber-500' : 'bg-emerald-500'} border-2 border-white rounded-full`} />
                         </div>
                         <div>
@@ -225,11 +222,7 @@ export function AdminCustomers({ setActiveTab }: { setActiveTab?: (tab: string) 
                <div key={profile.id} className="p-4 bg-white active:bg-slate-50 transition-colors" onClick={() => setSelectedUser(profile)}>
                   <div className="flex items-center gap-4 mb-4">
                      <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 relative">
-                        {profile.avatar_url ? (
-                          <img src={profile.avatar_url} className="w-full h-full object-cover" alt="" />
-                        ) : (
-                          <div className="w-full h-full bg-primary-600 flex items-center justify-center"><span className="text-white font-black text-base uppercase">{(profile.username || "?").charAt(0)}</span></div>
-                        )}
+<AvatarImage src={profile.avatar_url} name={profile.username || "?"} className="w-full h-full object-cover" initialClassName="text-base" />
                         {profile.is_premium && <div className="absolute top-0 right-0 p-1 bg-amber-500 text-white rounded-bl-lg shadow-sm"><Crown size={10} /></div>}
                      </div>
                      <div className="min-w-0">
@@ -442,11 +435,7 @@ function UserDetailsView({ user, suspended, onToggleSuspend, onEdit, setActiveTa
     <div className="space-y-8">
       <div className="flex items-center gap-6">
         <div className="w-20 h-20 md:w-24 md:h-24 rounded-[2rem] bg-slate-100 border-4 border-white overflow-hidden shadow-xl shrink-0">
-           {user.avatar_url ? (
-             <img src={user.avatar_url} alt="" className="w-full h-full object-cover" />
-           ) : (
-             <div className="w-full h-full bg-primary-600 flex items-center justify-center"><span className="text-white font-black text-2xl uppercase">{(user.username || "?").charAt(0)}</span></div>
-           )}
+<AvatarImage src={user.avatar_url} name={user.username || "?"} className="w-full h-full object-cover" initialClassName="text-2xl" />
         </div>
         <div className="min-w-0">
           <h4 className="text-xl md:text-2xl font-black text-slate-900 mb-1 truncate">{user.full_name || "Anonymous"}</h4>

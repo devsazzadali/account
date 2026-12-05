@@ -1,6 +1,43 @@
 "use client";
 
 import React from "react";
+import { Store } from "lucide-react";
+
+/** THE brand tile — the same mint-gradient mark the header renders
+ *  (WS12-F2/F4: one logo everywhere). Any surface that shows the store
+ *  mark uses this (or the admin-configured logo image); the old bolt
+ *  tiles in the footer / admin shell are retired. */
+export function BrandTile({
+  size = 40,
+  logoUrl,
+  name,
+  className = "",
+}: {
+  size?: number;
+  logoUrl?: string | null;
+  name?: string;
+  className?: string;
+}) {
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={name ?? ""}
+        style={{ width: size, height: size }}
+        className={`rounded-xl object-cover shadow-card ring-1 ring-slate-900/[0.06] ${className}`}
+      />
+    );
+  }
+  return (
+    <span
+      style={{ width: size, height: size }}
+      className={`rounded-xl bg-gradient-to-br from-primary-500 to-teal-600 flex items-center justify-center shadow-cta shrink-0 ${className}`}
+      aria-hidden
+    >
+      <Store style={{ width: size * 0.55, height: size * 0.55 }} className="text-white" />
+    </span>
+  );
+}
 
 /** Shared store-identity rendering (Storefront CMS). When the admin has
  *  not customized the store name/logo, every surface renders the original

@@ -1,12 +1,12 @@
 "use client";
 
-// AccountStoreOne — admin payment verification queue (LEGACY submissions).
-// Manual payment submissions were closed with the international-only
-// ruling (both submit endpoints refuse with 410), so no new rows can be
-// created; this queue remains so any historical PaymentRequest can still
-// be settled or rejected. Approving settles the money server-side
-// (order → paid + auto-delivery, or wallet credited with a ledger row);
-// rejecting returns an order to "unpaid".
+// AccountStoreOne — admin payment verification queue.
+// Payments are MANUAL (owner decision 2026-12-05): buyers send USD by
+// an admin-configured international method (Settings → Payments) and
+// submit a claim from their wallet page; claims land here for a FULL
+// ADMIN to verify. Approving a top-up claim credits the buyer's wallet
+// exactly once (compare-and-set, server-side) with a ledger row;
+// rejecting never moves money. Order-purpose claims settle the order.
 
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, XCircle, RefreshCw, Wallet, ShoppingBag, Loader2, Download, FileText } from "lucide-react";
@@ -134,7 +134,7 @@ export function AdminPayments() {
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">Payment Verification</h2>
           <p className="text-sm text-slate-500 font-medium mt-1">
-            Manual payment submissions are closed — buyers now pay by card (Stripe) or from their store wallet, so no new submissions can arrive. Any historical submission still pending is listed here: verify it against your own records, then settle or reject it.
+            Buyers who pay manually (Bank Transfer, Wise, Payoneer — configured in Settings → Payments) submit their transfer reference here. Verify the money arrived in the receiving account, then approve — the buyer's wallet is credited automatically, exactly once. Reject anything you cannot verify; no money moves on a rejection.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -241,8 +241,8 @@ export function AdminPayments() {
                     {r.purpose === "topup" ? `Top-up for ${r.username || r.user_email || "a customer"}` : `${r.order_title || "Order"} — ${r.user_email || r.username || ""}`}
                   </p>
                   <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                    TrxID: <span className="font-bold text-slate-700">{r.trx_id}</span>
-                    {r.sender_number && <> · From: <span className="font-bold text-slate-700">{r.sender_number}</span></>}
+                    Reference: <span className="font-bold text-slate-700">{r.trx_id}</span>
+                    {r.sender_number && <> · Sender / note: <span className="font-bold text-slate-700">{r.sender_number}</span></>}
                     {" · "}{new Date(r.created_at).toLocaleString()}
                   </p>
                 </div>

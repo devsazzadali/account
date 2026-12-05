@@ -352,6 +352,28 @@ model Message {
   @@map("messages")
 }
 
+/// FIX-3 (2026-12-05, WS15-F16/WS16-F1): DB-backed upload storage.
+/// Files uploaded through /api/upload (avatars, message attachments,
+/// delivery proofs, store branding) are stored as bytes in Postgres —
+/// the server filesystem is ephemeral/read-only on Vercel, which is why
+/// every upload 500'd in production. Served by /api/uploads/[id] with
+/// per-purpose access control (avatars/branding public; messages/proofs
+/// restricted to owner, thread participants and staff).
+/// APPLY: `npx prisma db push` (additive table only — PM applies
+/// centrally together with the Phase-2 deploy).
+model Upload {
+  id        String   @id @default(uuid())
+  ownerId   String   @map("owner_id") // profile id of the uploader (no FK — profiles.id is a Neon Auth id)
+  purpose   String   @default("misc") // avatars | messages | proofs | branding | misc (the upload "bucket")
+  mime      String
+  size      Int
+  bytes     Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([ownerId])
+  @@map("uploads")
+}
+
 /// LEGACY manual payment submissions awaiting admin verification (the
 /// submission endpoints are closed — 410; this table is kept so historical
 /// rows stay reviewable from Admin → Payment Verification).

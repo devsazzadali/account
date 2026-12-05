@@ -13,6 +13,12 @@ const SESSION_COOKIES = ["__Secure-neon-auth.session_token", "neon-auth.session_
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  // WS5-F8: /register used to be a bare unbranded 404 — the real
+  // route is /signup.
+  if (pathname === "/register") {
+    return NextResponse.redirect(new URL("/signup", req.url));
+  }
+
   if (pathname.startsWith("/seller")) {
     return NextResponse.redirect(new URL("/admin", req.url));
   }
@@ -27,5 +33,5 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/dashboard/:path*", "/checkout/:path*", "/order/:path*", "/seller/:path*"],
+  matcher: ["/admin/:path*", "/dashboard/:path*", "/checkout/:path*", "/order/:path*", "/seller/:path*", "/register"],
 };

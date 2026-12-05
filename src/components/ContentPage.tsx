@@ -22,15 +22,19 @@ export function ContentPage({
   updated?: string;
 }) {
   return (
-    <div className="min-h-screen bg-[#F8F9FB] font-sans">
-      <div className="bg-primary-800 text-white">
-        <div className="max-w-3xl mx-auto px-4 py-14">
-          <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.25em] text-white/50 mb-4">
-            <ShieldCheck size={13} className="text-primary-300" /> Account Store One
+    <div className="min-h-screen font-sans">
+      {/* Premium-mint hero (WS12-F1/F3): the same light mint system as
+          the storefront — the old dark hero band is retired on every
+          content page that shares this shell. */}
+      <div className="relative overflow-hidden bg-[linear-gradient(180deg,#eafaf1_0%,#f2faf5_70%,#f7faf8_100%)] border-b border-slate-900/[0.07]">
+        <div className="absolute top-[-40%] right-[-10%] w-[45%] h-[180%] bg-primary-500/10 blur-[100px] rounded-full pointer-events-none"></div>
+        <div className="max-w-3xl mx-auto px-4 py-14 relative">
+          <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.25em] text-primary-700 mb-4">
+            <ShieldCheck size={13} className="text-primary-600" /> Account Store One
           </div>
-          <h1 className="text-4xl font-display font-bold tracking-tight">{title}</h1>
-          <p className="text-white/70 text-sm leading-relaxed mt-4 max-w-2xl">{intro}</p>
-          {updated && <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mt-5">Last updated: {updated}</p>}
+          <h1 className="text-4xl font-display font-bold tracking-tight text-slate-900">{title}</h1>
+          <p className="text-slate-500 text-sm leading-relaxed mt-4 max-w-2xl">{intro}</p>
+          {updated && <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-5">Last updated: {updated}</p>}
         </div>
       </div>
       <div className="max-w-3xl mx-auto px-4 py-12 space-y-10">

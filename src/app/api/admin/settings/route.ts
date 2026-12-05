@@ -112,7 +112,7 @@ const BOOL_KEYS = new Set([
   "store_open", "notify_new_order", "hero_enabled", "announcement_enabled",
   "section_featured_enabled", "section_trending_enabled",
   "section_categories_enabled", "section_reviews_enabled", "section_about_enabled",
-  "stripe_enabled", "paypal_enabled",
+  "stripe_enabled", "paypal_enabled", "manual_enabled",
 ]);
 const URL_KEYS = new Set([
   "store_logo_url", "store_banner_url", "hero_image_url",
@@ -123,6 +123,7 @@ const TEXT_LIMITS: Record<string, number> = {
   store_name: 80, store_description: 600, support_email: 160, support_hours: 120,
   site_url: 200,
   stripe_publishable_key: 255, paypal_client_id: 255,
+  manual_instructions: 2000,
   hero_badge_text: 80, hero_headline: 120, hero_subheadline: 300,
   hero_cta_primary_text: 40, hero_cta_secondary_text: 40,
   announcement_text: 200, footer_tagline: 300,
@@ -178,6 +179,37 @@ export async function PUT(req: Request) {
         return Response.json({ error: `${k} must be "true" or "false"` }, { status: 400 });
       }
       values[k] = v;
+    } else if (k === "manual_methods") {
+      // Manual payment methods are stored as one JSON array; validate
+      // the shape here and store the NORMALISED form (parseManualMethods
+      // applies the same caps again when the config is served).
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(v);
+      } catch {
+        return Response.json({ error: "manual_methods must be a JSON array of payment methods" }, { status: 400 });
+      }
+      if (!Array.isArray(parsed) || parsed.length > 12) {
+        return Response.json({ error: "manual_methods must be a JSON array of at most 12 payment methods" }, { status: 400 });
+      }
+      const methods: { id: string; label: string; details: string; instructions: string }[] = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") {
+          return Response.json({ error: "each manual method must be an object with a label" }, { status: 400 });
+        }
+        const rec = item as Record<string, unknown>;
+        const label = typeof rec.label === "string" ? rec.label.trim() : "";
+        if (!label) {
+          return Response.json({ error: "each manual method needs a label" }, { status: 400 });
+        }
+        methods.push({
+          id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : label.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          label: label.slice(0, 80),
+          details: typeof rec.details === "string" ? rec.details.trim().slice(0, 1000) : "",
+          instructions: typeof rec.instructions === "string" ? rec.instructions.trim().slice(0, 1000) : "",
+        });
+      }
+      values[k] = JSON.stringify(methods);
     } else if (k === "home_section_order") {
       const parts = v.split(",").map((x) => x.trim()).filter(Boolean);
       const ok =

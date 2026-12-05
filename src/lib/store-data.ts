@@ -30,7 +30,7 @@ const notExpired = () => ({
 function toStoreProduct(
   row: NonNullable<ProductRow>,
   schema: { key: string; label: string }[] = [],
-  acquisitions = 0,
+  salesCount = 0,
   rating: { count: number; average: number } | null = null
 ): StoreProduct {
   const rawSpecs =
@@ -48,8 +48,7 @@ function toStoreProduct(
     stock: row.stock,
     category: row.category,
     badge: row.badge,
-    sold: row.sold,
-    acquisitions,
+    salesCount,
     description: row.description,
     createdAt: row.createdAt.toISOString(),
     deliveryEtaHours: row.deliveryEtaHours,
@@ -94,6 +93,36 @@ async function ratingsForProducts(
   return map;
 }
 
+/** REAL per-product sales counts: units sold (sum of order quantities)
+ *  over orders that were actually paid in THIS store. One grouped query
+ *  for a set of product ids. This is the only sales counter the
+ *  storefront may show — the imported `products.sold` column is another
+ *  marketplace's history and is never displayed (owner decision
+ *  2026-12-05). Products with no paid orders are absent from the map. */
+async function salesForProducts(
+  ids: string[],
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  if (ids.length === 0) return map;
+  try {
+    const rows = await prisma.order.groupBy({
+      by: ["productId"],
+      where: {
+        productId: { in: ids },
+        OR: [{ paymentStatus: "paid" }, { status: "Completed" }],
+      },
+      _sum: { quantity: true },
+    });
+    for (const r of rows) {
+      if (r.productId) map.set(r.productId, r._sum.quantity ?? 0);
+    }
+  } catch {
+    // Sales proof is decoration on real data — a failed aggregate
+    // renders no counters rather than invented ones.
+  }
+  return map;
+}
+
 async function schemaForCategory(name: string | null) {
   if (!name) return [];
   try {
@@ -124,9 +153,12 @@ export async function getHomeData(limit = 30): Promise<HomeData> {
         take: 6,
       }),
     ]);
-    const ratings = await ratingsForProducts(products.map((p) => p.id));
+    const [ratings, sales] = await Promise.all([
+      ratingsForProducts(products.map((p) => p.id)),
+      salesForProducts(products.map((p) => p.id)),
+    ]);
     return {
-      products: products.map((p) => toStoreProduct(p, [], 0, ratings.get(p.id) ?? null)),
+      products: products.map((p) => toStoreProduct(p, [], sales.get(p.id) ?? 0, ratings.get(p.id) ?? null)),
       categories: categories.map(
         (c): StoreCategory => ({ id: c.id, name: c.name, slug: c.slug }),
       ),
@@ -158,29 +190,15 @@ export const getProductById = cache(async function getProductById(
     if (!row || !row.isActive) return null;
     // Fix Round 6: an expired listing's product page is gone too.
     if (row.listingExpiresAt && row.listingExpiresAt.getTime() <= Date.now()) return null;
-    // Real acquisitions: orders for this product that actually reached
-    // the buyer (escrow delivered/completed). The `sold` column is a
-    // seeded counter that does not correspond to orders — never show it
-    // as social proof.
-    let acquisitions = 0;
-    try {
-      acquisitions = await prisma.order.count({
-        where: {
-          productId: id,
-          OR: [
-            { escrowState: { in: ["delivered", "completed"] } },
-            { status: "Completed" },
-          ],
-        },
-      });
-    } catch {
-      acquisitions = 0;
-    }
+    // Real sales count from this store's paid orders (same helper the
+    // home/catalog uses, so every surface agrees). The `sold` column is
+    // imported history from another marketplace — never shown.
+    const sales = await salesForProducts([id]);
     const ratings = await ratingsForProducts([id]);
     return toStoreProduct(
       row,
       await schemaForCategory(row.category),
-      acquisitions,
+      sales.get(id) ?? 0,
       ratings.get(id) ?? null,
     );
   } catch (err) {

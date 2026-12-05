@@ -26,9 +26,15 @@ export async function GET(req: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // WS14-F1/F2 + WS15-F3: select EVERY in_escrow order past its hold —
+  // no status filter. The old `status: "Delivering"` filter silently
+  // skipped any delivered order whose status had moved on, and coupled
+  // the sweep to one step of the state machine. Eligibility (delivered,
+  // no open dispute, still in_escrow) is decided by maybeReleaseEscrow's
+  // transactional guard, which re-reads each order before acting.
   const eligible = await prisma.order.findMany({
-    where: { escrowState: "in_escrow", status: "Delivering", escrowHoldUntil: { lt: new Date() } },
-    select: { id: true, status: true, escrowState: true, escrowHoldUntil: true },
+    where: { escrowState: "in_escrow", escrowHoldUntil: { lt: new Date() } },
+    select: { id: true, status: true, escrowState: true, escrowHoldUntil: true, deliveredAt: true, deliveredQuantity: true },
   });
   let released = 0;
   for (const order of eligible) {

@@ -1,19 +1,22 @@
 "use client";
 
-// AccountStoreOne — wallet dashboard (REAL wallet, completion build).
+// AccountStoreOne — wallet dashboard (REAL wallet).
 // Balance and history come from /api/wallet: the balance is the wallets
-// row, the history is the append-only wallet_transactions ledger. Top-ups
-// are made BY CARD (R2, owner ruling 2026-11-01 — international store,
-// card + wallet only): the buyer starts a Stripe Checkout session via
-// /api/payments/stripe/topup-session and the balance is credited by the
-// Stripe webhook when the payment confirms. Refunds from orders and
-// disputes also land here as ledger credits.
+// row, the history is the append-only wallet_transactions ledger.
+//
+// Top-ups are MANUAL (owner decision 2026-12-05): the buyer sends USD
+// by an admin-configured international method (Bank Transfer / Wise /
+// Payoneer — Settings → Payments), then submits a claim here with the
+// method, amount and transfer reference. A full admin verifies the
+// claim in the Payment Verification queue; only then is the wallet
+// credited (exactly once, server-side compare-and-set). Refunds from
+// orders and disputes also land here as ledger credits.
 
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Wallet, ArrowDownLeft, ArrowUpRight, Clock,
-  ShoppingBag, RefreshCw, DollarSign, CreditCard, Loader2
+  ShoppingBag, RefreshCw, DollarSign, Landmark, Loader2, Send, CheckCircle2, XCircle
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 
@@ -21,16 +24,43 @@ interface LedgerTx {
   id: string;
   type: string;
   amount: number;
-  balance_after: number | null;
-  description: string | null;
+  // The wallet_transactions table has NO balance_after / description
+  // columns — the old UI read them anyway, which is why every row
+  // printed "BALANCE $NaN" (WS4-F3). The running balance is now
+  // reconstructed from the ledger itself (see runningBalances below)
+  // and the human text comes from the row's note.
   note: string | null;
   created_at: string;
 }
 
-interface PendingTopup {
+/** Human labels for ledger type codes (WS4-F6) — buyers never see a
+ *  raw code like `admin_adjustment`. */
+const TX_LABELS: Record<string, string> = {
+  purchase: "Order payment",
+  refund: "Refund",
+  topup: "Wallet top-up",
+  deposit: "Wallet top-up",
+  admin_adjustment: "Store adjustment",
+  adjustment: "Adjustment",
+  withdrawal: "Withdrawal",
+  bonus: "Bonus credit",
+};
+
+interface Claim {
   id: string;
+  method: string;
   amount: number;
+  trx_id: string;
+  status: string; // pending | approved | rejected
+  admin_note: string | null;
   created_at: string;
+}
+
+interface ManualMethod {
+  id: string;
+  label: string;
+  details: string;
+  instructions: string;
 }
 
 const txStyle: Record<string, { bg: string; border: string; icon: React.ReactNode; text: string }> = {
@@ -44,12 +74,16 @@ const txStyle: Record<string, { bg: string; border: string; icon: React.ReactNod
 export function WalletDashboard() {
   const [balance, setBalance] = useState(0);
   const [ledger, setLedger] = useState<LedgerTx[]>([]);
-  const [pending, setPending] = useState<PendingTopup[]>([]);
+  const [ledgerShown, setLedgerShown] = useState(20);
+  const [claims, setClaims] = useState<Claim[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [payConfig, setPayConfig] = useState<any>(null);
+  const [methodId, setMethodId] = useState("");
   const [amount, setAmount] = useState("");
-  const [topupBusy, setTopupBusy] = useState(false);
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
 
   async function fetchData() {
     setLoading(true);
@@ -60,8 +94,12 @@ export function WalletDashboard() {
       ]);
       setBalance(Number(w.wallet?.balance ?? w.balance) || 0);
       setLedger(w.transactions || []);
-      setPending(w.pending_topups || []);
-      if (cfg) setPayConfig(cfg);
+      setClaims(w.claims || []);
+      if (cfg) {
+        setPayConfig(cfg);
+        const methods: ManualMethod[] = cfg.manual?.methods || [];
+        if (methods.length && !methodId) setMethodId(methods[0].id);
+      }
     } catch {
       toast.error("Could not load wallet");
     } finally {
@@ -71,29 +109,54 @@ export function WalletDashboard() {
 
   useEffect(() => { fetchData(); }, []);
 
+  // Running balance per row, reconstructed exactly (WS4-F3): rows are
+  // newest-first and the headline balance is the CURRENT balance, so
+  // row i's balance-after = current balance − Σ amounts of the rows
+  // newer than it. Correct for every visible row even when the API's
+  // 100-row window truncates older history.
+  const runningBalances: number[] = [];
+  {
+    let acc = balance;
+    for (const t of ledger) {
+      runningBalances.push(acc);
+      acc -= Number(t.amount) || 0;
+    }
+  }
+  const LEDGER_PAGE = 20;
+  const visibleLedger = ledger.slice(0, ledgerShown);
+
   const totalIn = ledger.filter((t) => Number(t.amount) > 0).reduce((a, t) => a + Number(t.amount), 0);
   const totalOut = ledger.filter((t) => Number(t.amount) < 0).reduce((a, t) => a + Math.abs(Number(t.amount)), 0);
+  const pendingCount = claims.filter((c) => c.status === "pending").length;
 
-  // Card top-up: ask the server for a Stripe Checkout session for this
-  // amount, then hand the browser to Stripe. The balance moves only when
-  // Stripe's webhook confirms the payment — never on this click.
-  async function startCardTopup() {
+  const manual = payConfig?.manual as { enabled: boolean; methods: ManualMethod[]; instructions: string } | undefined;
+  const methods: ManualMethod[] = manual?.methods || [];
+  const selectedMethod = methods.find((m) => m.id === methodId) || methods[0];
+
+  async function submitClaim() {
     const amt = Number(amount);
-    if (!amt || amt <= 0) { toast.error("Enter an amount"); return; }
-    setTopupBusy(true);
+    if (!selectedMethod) { toast.error("Choose a payment method"); return; }
+    if (!amt || amt <= 0) { toast.error("Enter the amount you sent (USD)"); return; }
+    if (reference.trim().length < 4) { toast.error("Enter the transfer reference / transaction ID"); return; }
+    setClaimBusy(true);
     try {
-      const res = await fetch("/api/payments/stripe/topup-session", {
+      const res = await fetch("/api/wallet", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amt }),
+        body: JSON.stringify({ method: selectedMethod.id, amount: amt, reference: reference.trim(), note: note.trim() || undefined }),
       });
       const json = await res.json();
-      if (!res.ok || !json.url) throw new Error(json.error || "Could not start the card top-up");
-      window.location.href = json.url;
+      if (!res.ok) throw new Error(json.error || "Could not submit the claim");
+      toast.success("Claim submitted — your wallet is credited once the store verifies the payment");
+      setAmount("");
+      setReference("");
+      setNote("");
+      await fetchData();
     } catch (err: any) {
       toast.error(err.message);
-      setTopupBusy(false);
+    } finally {
+      setClaimBusy(false);
     }
   }
 
@@ -138,7 +201,7 @@ export function WalletDashboard() {
             {[
               { label: "Total Credited", value: `$${totalIn.toFixed(2)}`, icon: <ArrowDownLeft size={14} /> },
               { label: "Total Spent", value: `$${totalOut.toFixed(2)}`, icon: <ShoppingBag size={14} /> },
-              { label: "Pending Top-ups", value: pending.length, icon: <Clock size={14} /> },
+              { label: "Pending Top-ups", value: pendingCount, icon: <Clock size={14} /> },
             ].map((s, i) => (
               <div key={i} className="bg-white/[0.08] backdrop-blur border border-white/[0.14] rounded-2xl p-4 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
                 <div className="text-white/50 flex justify-center mb-1">{s.icon}</div>
@@ -150,32 +213,68 @@ export function WalletDashboard() {
         </div>
       </div>
 
-      {/* Top-up (by card) */}
-      <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card space-y-4">
+      {/* Add money — manual transfer */}
+      <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card space-y-5">
         <div className="flex items-center gap-2">
-          <DollarSign size={16} className="text-primary-600" />
-          <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest">Add Money (Card)</h3>
+          <Landmark size={16} className="text-primary-600" />
+          <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest">Add Money — Manual Transfer</h3>
         </div>
-        {payConfig && !payConfig.stripe?.enabled ? (
-          <p className="text-sm text-slate-400 font-medium">Card top-ups are not available yet — card payments are being set up for this store. Refunds still credit here automatically.</p>
+
+        {!manual ? (
+          <p className="text-sm text-slate-400 font-medium">Loading payment methods…</p>
+        ) : !manual.enabled ? (
+          <p className="text-sm text-slate-400 font-medium">Manual top-ups are currently unavailable. Please contact support for help adding money to your wallet. Refunds still credit here automatically.</p>
         ) : (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
-              <input value={amount} onChange={(e) => setAmount(e.target.value)} type="number" min="1" max="1000" step="0.01" placeholder="Amount (USD)" className="field rounded-2xl px-4 py-3 text-sm font-bold" />
-              <button disabled={topupBusy} onClick={startCardTopup} className="btn-primary px-6 py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2">
-                {topupBusy ? <Loader2 size={14} className="animate-spin" /> : <CreditCard size={14} />} Add Money by Card
-              </button>
+            {manual.instructions && (
+              <p className="text-sm text-slate-500 font-medium leading-relaxed whitespace-pre-line">{manual.instructions}</p>
+            )}
+
+            <div className="space-y-3">
+              {methods.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMethodId(m.id)}
+                  className={`w-full text-left rounded-2xl border p-4 transition-all ${selectedMethod?.id === m.id ? "bg-primary-50 border-primary-300 ring-1 ring-primary-400/30" : "bg-white border-slate-900/[0.08] hover:border-primary-400/60"}`}
+                >
+                  <span className="text-xs font-black uppercase tracking-widest text-slate-900">{m.label}</span>
+                  {m.details ? (
+                    <span className="block mt-2 text-[13px] font-semibold text-slate-700 whitespace-pre-line">{m.details}</span>
+                  ) : (
+                    <span className="block mt-2 text-[12px] font-medium text-slate-400">Payment details for this method are being updated — please contact support before sending.</span>
+                  )}
+                  {m.instructions && <span className="block mt-1.5 text-[11px] font-medium text-slate-400">{m.instructions}</span>}
+                </button>
+              ))}
             </div>
-            <p className="text-[10px] text-slate-400 font-medium">You will be redirected to Stripe's secure checkout to pay by card. Your balance is credited as soon as Stripe confirms the payment.</p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input value={amount} onChange={(e) => setAmount(e.target.value)} type="number" min="0.01" max="10000" step="0.01" placeholder="Amount you sent (USD)" className="field rounded-2xl px-4 py-3 text-sm font-bold" />
+              <input value={reference} onChange={(e) => setReference(e.target.value)} type="text" maxLength={80} placeholder="Transfer reference / transaction ID" className="field rounded-2xl px-4 py-3 text-sm font-bold" />
+            </div>
+            <input value={note} onChange={(e) => setNote(e.target.value)} type="text" maxLength={300} placeholder="Note for the store (optional) — e.g. the name you sent from" className="field w-full rounded-2xl px-4 py-3 text-sm font-medium" />
+            <button disabled={claimBusy} onClick={submitClaim} className="btn-primary w-full sm:w-auto px-6 py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2">
+              {claimBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Submit Claim for Verification
+            </button>
+            <p className="text-[10px] text-slate-400 font-medium">Send the money first, then submit this claim. Your balance is credited only after the store verifies the payment — a claim on its own does not add money.</p>
           </>
         )}
 
-        {pending.length > 0 && (
+        {claims.length > 0 && (
           <div className="space-y-2 pt-2">
-            {pending.map((p) => (
-              <div key={p.id} className="flex items-center justify-between bg-amber-50 border border-amber-100 rounded-2xl px-4 py-3">
-                <span className="text-xs font-bold text-amber-800">${Number(p.amount).toFixed(2)} top-up request</span>
-                <span className="text-[9px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5"><Clock size={11} /> Awaiting verification</span>
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Your top-up claims</p>
+            {claims.slice(0, 10).map((c) => (
+              <div key={c.id} className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 border ${c.status === "pending" ? "bg-amber-50 border-amber-100" : c.status === "approved" ? "bg-emerald-50 border-emerald-100" : "bg-red-50 border-red-100"}`}>
+                <div className="min-w-0">
+                  <span className={`text-xs font-bold ${c.status === "pending" ? "text-amber-800" : c.status === "approved" ? "text-emerald-800" : "text-red-700"}`}>
+                    ${Number(c.amount).toFixed(2)} · {c.method}
+                  </span>
+                  <span className="block text-[10px] text-slate-400 font-medium truncate">Ref {c.trx_id} · {timeAgo(c.created_at)}{c.status === "rejected" && c.admin_note ? ` · Store note: ${c.admin_note}` : ""}</span>
+                </div>
+                {c.status === "pending" && <span className="text-[9px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 shrink-0"><Clock size={11} /> Awaiting verification</span>}
+                {c.status === "approved" && <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 flex items-center gap-1.5 shrink-0"><CheckCircle2 size={11} /> Credited</span>}
+                {c.status === "rejected" && <span className="text-[9px] font-black uppercase tracking-widest text-red-500 flex items-center gap-1.5 shrink-0"><XCircle size={11} /> Not verified</span>}
               </div>
             ))}
           </div>
@@ -198,21 +297,37 @@ export function WalletDashboard() {
             <p className="text-[11px] text-slate-300 mt-1">Top-ups, purchases and refunds will appear here.</p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-50 max-h-[420px] overflow-y-auto custom-scrollbar">
-            {ledger.map((tx, i) => {
-              const cfg = txStyle[tx.type] || txStyle.adjustment;
-              const amt = Number(tx.amount);
-              return (
-                <motion.div key={tx.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.03 }} className="flex items-center gap-4 px-6 py-4 hover:bg-slate-50 transition-all">
-                  <div className={`w-9 h-9 rounded-xl ${cfg.bg} border ${cfg.border} flex items-center justify-center shrink-0`}>{cfg.icon}</div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-slate-900 truncate">{tx.description || tx.note || tx.type}</p>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{tx.type} · {timeAgo(tx.created_at)}{tx.balance_after != null && Number.isFinite(Number(tx.balance_after)) && ` · Balance $${Number(tx.balance_after).toFixed(2)}`}</p>
-                  </div>
-                  <span className={`text-sm font-black ${cfg.text}`}>{amt >= 0 ? "+" : "−"}${Math.abs(amt).toFixed(2)}</span>
-                </motion.div>
-              );
-            })}
+          <div>
+            <div className="divide-y divide-slate-50">
+              {visibleLedger.map((tx, i) => {
+                const cfg = txStyle[tx.type] || txStyle.adjustment;
+                const amt = Number(tx.amount);
+                const label = TX_LABELS[tx.type] || "Wallet activity";
+                return (
+                  <motion.div key={tx.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 10) * 0.03 }} className="flex items-center gap-4 px-6 py-4 hover:bg-slate-50 transition-all">
+                    <div className={`w-9 h-9 rounded-xl ${cfg.bg} border ${cfg.border} flex items-center justify-center shrink-0`}>{cfg.icon}</div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">{label}</p>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest truncate">
+                        {tx.note ? `${tx.note} · ` : ""}{timeAgo(tx.created_at)} · Balance ${runningBalances[i].toFixed(2)}
+                      </p>
+                    </div>
+                    <span className={`text-sm font-black ${cfg.text}`}>{amt >= 0 ? "+" : "−"}${Math.abs(amt).toFixed(2)}</span>
+                  </motion.div>
+                );
+              })}
+            </div>
+            {/* Bounded rendering (WS4-F5): long ledgers page in instead
+                of rendering every row at once. */}
+            {ledger.length > visibleLedger.length && (
+              <button
+                type="button"
+                onClick={() => setLedgerShown((n) => n + LEDGER_PAGE)}
+                className="w-full py-3.5 text-[10px] font-black uppercase tracking-widest text-primary-700 hover:bg-primary-50 transition-colors border-t border-slate-100"
+              >
+                Show more ({ledger.length - visibleLedger.length} older)
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -173,7 +173,7 @@ export function Sidebar({
           </div>
           <div>
             <div className="text-sm font-medium text-slate-900">Escrow-held payments</div>
-            <div className="text-xs text-primary-600 font-bold uppercase tracking-wider">Release on delivery</div>
+            <div className="text-xs text-primary-600 font-bold uppercase tracking-wider">Released 48 hours after delivery</div>
           </div>
         </div>
       </div>

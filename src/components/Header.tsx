@@ -4,9 +4,9 @@ import { Search, User, ShoppingCart, Menu, LayoutDashboard, ShoppingBag, Store, 
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { toast } from "react-hot-toast";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { db } from "../lib/dbclient";
-import { auth } from "../lib/auth-client";
+import { auth, AUTH_CHANGED_EVENT } from "../lib/auth-client";
 import { AnimatePresence, motion } from "framer-motion";
 import { GlobalSearch } from "./GlobalSearch";
 import { NotificationCenter } from "./NotificationCenter";
@@ -33,6 +33,7 @@ export function Header({
   const menuRef = useRef<HTMLDivElement>(null);
   const [verifyState, setVerifyState] = useState<"idle" | "sending" | "sent">("idle");
   const router = useRouter();
+  const pathname = usePathname();
   // PWA install affordance (ধাপ ৫ঙ) — rendered inside the header menus
   // only; the provider owns prompt state, dismissal and installed state.
   const { showInstall, requestInstall } = usePwaInstall();
@@ -115,6 +116,27 @@ export function Header({
     };
   }, []);
 
+  // WS5-F5: the header must reflect session reality WITHOUT a manual
+  // reload — in both directions (it kept showing a signed-in user after
+  // sign-out, and a signed-out state after sign-up, until navigation).
+  // Refetch triggers: auth actions (the auth client dispatches
+  // AUTH_CHANGED_EVENT), window focus, and every route change — on top
+  // of the existing initial check + 20s poll below.
+  const applySession = useCallback((session: any) => {
+    setUser(session?.user ?? null);
+    if (session?.user) {
+      fetchProfile(session.user.id);
+    } else {
+      setProfile(null);
+      setWalletBalance(null);
+    }
+    setLoading(false);
+  }, []);
+
+  const refetchSession = useCallback(() => {
+    auth.refreshSession().then(applySession).catch(() => setLoading(false));
+  }, [applySession]);
+
   useEffect(() => {
     // 1. Initial Session Check
     auth.getSession().then(({ data: { session } }) => {
@@ -128,7 +150,7 @@ export function Header({
     // 2. Auth State Listener
     const { data: { subscription } } = auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
-      
+
       if (session?.user) {
         fetchProfile(session.user.id);
       } else if (event === 'SIGNED_OUT') {
@@ -139,8 +161,24 @@ export function Header({
       }
     });
 
-    return () => subscription.unsubscribe();
-  }, []);
+    // 3. Immediate refetch on auth actions + window focus (WS5-F5)
+    const onFocus = () => refetchSession();
+    window.addEventListener(AUTH_CHANGED_EVENT, refetchSession);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      subscription.unsubscribe();
+      window.removeEventListener(AUTH_CHANGED_EVENT, refetchSession);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refetchSession]);
+
+  // 4. Route change → refetch (WS5-F5): covers sign-in/out flows that
+  // navigate with a soft push instead of a full page load.
+  useEffect(() => {
+    refetchSession();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   async function fetchProfile(userId: string) {
     const { data } = await db.from('profiles').select('*').eq('id', userId).single();
@@ -175,6 +213,12 @@ export function Header({
   };
 
   const handleLogout = async () => {
+    // WS5-F5: reflect the sign-out in THIS header immediately — don't
+    // wait for a poll, a refetch or the navigation to catch up.
+    setUser(null);
+    setProfile(null);
+    setWalletBalance(null);
+    setMenuOpen(false);
     await auth.signOut();
     lsRemove("userRole");
     lsRemove("username");
@@ -222,7 +266,7 @@ export function Header({
                  <Store className="w-5 h-5 text-white" />
               </span>
             )}
-            <span className="font-display font-bold text-xl tracking-tight text-slate-900 group-hover:text-primary-600 transition-colors">
+            <span className="font-display font-bold text-xl tracking-tight text-slate-900 group-hover:text-primary-600 transition-colors whitespace-nowrap">
               <BrandWordmark
                 brand={brand}
                 accentClassName="text-gradient"
@@ -244,10 +288,16 @@ export function Header({
           <Link href="/faq" className="px-3 py-2 text-sm font-semibold text-slate-500 hover:text-slate-900 border-b-2 border-transparent transition-colors">Help</Link>
         </nav>
 
-        {/* Search Bar — opens modal */}
+        {/* Search Bar — opens modal. PA-3 / WS9 (768–1024px band): in
+            this band the header must stay ONE line — the search pill is
+            flex-1 + min-w-0 so it shrinks and truncates instead of
+            wrapping, the VERIFY EMAIL pill and the wallet chip wait for
+            xl/lg, the account name block waits for lg, and below lg the
+            full-width search band under the bar (further down) plus the
+            search icon keep search fully usable. */}
         <button
           onClick={() => setSearchOpen(true)}
-          className="hidden lg:flex flex-1 max-w-xl mx-4 items-center gap-3 bg-white/70 border border-slate-900/[0.08] shadow-[inset_0_1px_3px_rgba(15,23,42,0.05)] rounded-full pl-5 pr-4 py-2.5 text-sm text-slate-400 hover:bg-white hover:border-primary-300 hover:shadow-card hover:text-slate-500 transition-all duration-300 group"
+          className="hidden lg:flex flex-1 min-w-0 max-w-xl mx-4 items-center gap-3 bg-white/70 border border-slate-900/[0.08] shadow-[inset_0_1px_3px_rgba(15,23,42,0.05)] rounded-full pl-5 pr-4 py-2.5 text-sm text-slate-400 hover:bg-white hover:border-primary-300 hover:shadow-card hover:text-slate-500 transition-all duration-300 group"
         >
           <Search className="w-4 h-4 text-slate-400 group-hover:text-primary-600 transition-colors" />
           <span className="flex-1 text-left text-sm font-medium truncate">Search accounts, games, subscriptions...</span>
@@ -273,7 +323,7 @@ export function Header({
               onClick={handleResendVerification}
               disabled={verifyState === "sending"}
               title={verifyState === "sent" ? `Verification email sent to ${user.email}` : `Resend the verification email to ${user.email}`}
-              className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-full text-[10px] font-black text-amber-700 uppercase tracking-widest hover:bg-amber-100 transition-colors disabled:opacity-60"
+              className="hidden xl:flex items-center gap-2 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-full text-[10px] font-black text-amber-700 uppercase tracking-widest hover:bg-amber-100 transition-colors disabled:opacity-60"
             >
                {verifyState === "sending" ? <Loader2 size={14} className="animate-spin" /> : verifyState === "sent" ? <CheckCircle2 size={14} /> : <MailWarning size={14} />}
                {verifyState === "sending" ? "Sending…" : verifyState === "sent" ? "Email Sent" : "Verify Email"}
@@ -286,13 +336,13 @@ export function Header({
 
           {!loading && user ? (
             <>
-                <div className="hidden md:flex items-center gap-4 text-slate-500">
+                <div className="hidden md:flex items-center gap-2 lg:gap-4 text-slate-500">
                     {isCustomer && walletBalance !== null && (
                       <Link
                         href="/dashboard?tab=wallet"
                         title="Your wallet balance — open Wallet"
                         aria-label="Open wallet"
-                        className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-50 border border-primary-100 text-primary-700 hover:bg-primary-100 transition-colors"
+                        className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-50 border border-primary-100 text-primary-700 hover:bg-primary-100 transition-colors"
                       >
                         <Wallet size={14} className="text-primary-600" />
                         <span className="text-[12px] font-black">${walletBalance.toFixed(2)}</span>
@@ -327,7 +377,7 @@ export function Header({
                         aria-haspopup="menu"
                         className="flex items-center gap-3 focus:outline-none py-2 px-1"
                     >
-                        <div className="hidden md:block text-right">
+                        <div className="hidden lg:block text-right">
                             <div className="text-sm font-black text-slate-900 flex items-center justify-end gap-2">
                                 {profile?.username || user.email.split('@')[0]}
                                 {profile?.is_premium && <Crown size={14} className="text-amber-500 fill-amber-500" />}

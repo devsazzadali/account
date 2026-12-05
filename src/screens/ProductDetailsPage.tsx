@@ -14,15 +14,15 @@ import { SellerTrustCard, DeliveryTimeline, TrustBadges } from "../components/Pr
 import { deliveryInfo, etaLine } from "../lib/fulfilment";
 import { StoreClosedBanner } from "../components/StoreClosedBanner";
 import { PageLoader } from "../components/SkeletonUI";
+import { ProductImage } from "../components/ProductImage";
 
 interface Product {
   id: string;
   title: string;
-  sold: number;
-  /** Real delivered/completed order count (server-computed from the
-   *  orders table). The acquisitions stat renders only when this is a
-   *  known number > 0 — never from the seeded `sold` column. */
-  acquisitions?: number;
+  /** REAL units sold in this store (server-computed from paid orders).
+   *  The stat renders only when this is a known number > 0 — never
+   *  from the imported `sold` column. */
+  salesCount?: number;
   price: number;
   image: string;
   badge: string;
@@ -174,7 +174,12 @@ export function ProductDetailsPage({
   const tabs: { id: string; label: string }[] = [
     { id: "details", label: "Details" },
     ...(hasSpecs ? [{ id: "specs", label: "Specifications" }] : []),
-    { id: "reviews", label: `Reviews (${reviews.length})` },
+    // The count comes from the reviews actually loaded for THIS
+    // product; if the client fetch returns nothing but the server
+    // aggregate knows reviews exist, the aggregate count wins — the
+    // heading must never read (0) on a product that has reviews
+    // (WS11-F3).
+    { id: "reviews", label: `Reviews (${Math.max(reviews.length, ratingProp?.count ?? 0)})` },
     ...(faqs.length > 0 ? [{ id: "faq", label: "FAQ" }] : []),
   ];
 
@@ -217,7 +222,7 @@ export function ProductDetailsPage({
                   animate={{ opacity: 1, scale: 1 }}
                   className="relative rounded-[1.75rem] sm:rounded-[2.5rem] overflow-hidden border border-slate-900/[0.07] ring-1 ring-slate-900/[0.04] bg-white aspect-video group shadow-panel"
               >
-                <img src={product.image || "/covers/placeholder.svg"} alt={product.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                <ProductImage src={product.image} alt={product.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                 
 
                 <div className="absolute top-4 left-4 sm:top-6 sm:left-6">
@@ -262,7 +267,7 @@ export function ProductDetailsPage({
                         <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center shrink-0 mt-0.5"><Check size={13} strokeWidth={3} /></span>
                         <span>
                             <span className="block text-sm font-bold text-slate-900">Escrow Protected</span>
-                            <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">Your payment is held in escrow until you confirm delivery</span>
+                            <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">Your payment is held in escrow and released 48 hours after delivery — or earlier when you confirm receipt</span>
                         </span>
                     </li>
                     {etaLine(product.deliveryEtaHours) ? (
@@ -453,11 +458,11 @@ export function ProductDetailsPage({
                     </div>
                 ) : null}
 
-                {(product.acquisitions ?? 0) > 0 && (
+                {(product.salesCount ?? 0) > 0 && (
                 <div className="flex items-center gap-6 mb-6 pb-6 border-b border-slate-100">
                     <div className="flex items-center gap-2">
                         <ShoppingCart size={14} className="text-primary-600" />
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{product.acquisitions}+ Acquisitions</span>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{product.salesCount} sold</span>
                     </div>
                 </div>
                 )}
@@ -517,17 +522,23 @@ export function ProductDetailsPage({
                     </div>
                 )}
 
-                {/* Stock line — the product's REAL stock count, stated
-                    plainly (the old banner measured stock against an
-                    invented capacity of 100 to draw its bar). Low stock
-                    only changes the dot's colour; the words stay the
-                    same fact. */}
+                {/* Stock line — honest availability (WS2-F8): the
+                    catalog's stock column carries an imported
+                    placeholder (999 on most listings) that is NOT a
+                    counted inventory, so an exact number is printed
+                    only when it is small enough to be a real, checkable
+                    count (≤20 — where "only a few left" matters). Above
+                    that the honest state is simply "In stock". */}
                 <div className="mb-6 flex items-center gap-2">
                     {stockCap > 0 ? (
                         <>
                             <span className={`w-2 h-2 rounded-full ${stockCap <= 2 ? "bg-red-500" : stockCap <= 5 ? "bg-amber-500" : "bg-primary-500"} animate-pulse`} />
                             <span className="text-[13px] font-semibold text-slate-600">
-                                In stock · <span className="text-slate-900 font-bold tabular-nums">{stockCap} available</span>
+                                {stockCap <= 20 ? (
+                                    <>In stock · <span className="text-slate-900 font-bold tabular-nums">{stockCap} available</span></>
+                                ) : (
+                                    "In stock"
+                                )}
                             </span>
                         </>
                     ) : (
@@ -608,17 +619,18 @@ export function ProductDetailsPage({
         </div>
       </div>
 
-      {/* Sticky mobile buy bar — price + Buy Now stay one thumb-tap away
-          while the gallery, reviews and details scroll. Desktop keeps the
-          in-panel button only. The spacer keeps the page end clear of the
-          fixed bar. */}
+      {/* Sticky buy bar (WS2-F9/WS9-F6) — price + Buy Now stay one tap
+          away at EVERY width while the gallery, reviews and details
+          scroll. On desktop it centres as a floating pill instead of
+          stretching edge to edge. The spacer keeps the page end clear
+          of the fixed bar. */}
       {stockCap > 0 && (
         <>
-          <div className="h-28 lg:hidden" aria-hidden="true" />
+          <div className="h-28" aria-hidden="true" />
           {/* Floating pill bar (reference design): the tab bar steps
               aside on product pages, so this bar owns the bottom —
               Total on the left, Buy Now filling the rest. */}
-          <div className="fixed inset-x-4 bottom-4 z-40 lg:hidden rounded-[1.75rem] border border-white/60 bg-white/90 backdrop-blur-md px-5 py-3.5 shadow-popover">
+          <div className="fixed inset-x-4 bottom-4 z-40 lg:left-1/2 lg:right-auto lg:-translate-x-1/2 lg:w-[min(720px,calc(100vw-2rem))] rounded-[1.75rem] border border-white/60 bg-white/90 backdrop-blur-md px-5 py-3.5 shadow-popover">
             <div className="flex items-center gap-3">
               <div className="min-w-0 shrink-0">
                 <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400 leading-none">Total</div>

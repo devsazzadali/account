@@ -8,10 +8,13 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
+import { ProductImage } from "./ProductImage";
 
 interface FeaturedItem {
   id: string;
   title: string;
+  /** REAL units sold in this store (paid orders) — never the imported
+   *  `sold` column. 0 → the card shows no counter. */
   sold: number;
   price: number;
   image: string;
@@ -73,8 +76,8 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
           column width. */}
       <div className="p-2.5 pb-0 shrink-0">
         <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.25rem] bg-gradient-to-br from-primary-50 to-teal-50 ring-1 ring-slate-900/[0.04]">
-         <img
-            src={item.image || "/covers/placeholder.svg"}
+         <ProductImage
+            src={item.image}
             alt={item.title}
             loading="lazy"
             className="h-full w-full object-cover transform transition-transform duration-700 group-hover:scale-[1.06]"
@@ -248,7 +251,7 @@ function toFeaturedItem(p: StoreProduct): FeaturedItem {
   return {
     id: p.id,
     title: p.title,
-    sold: p.sold,
+    sold: p.salesCount,
     price: p.price,
     image: p.image ?? "",
     badge: p.badge ?? "",
@@ -342,6 +345,10 @@ export function MainContent({
             if (prodRes.error) throw prodRes.error;
             setAllProducts((prodRes.data || []).map((r: any) => ({
                 ...r,
+                // The raw row's `sold` is imported history from another
+                // marketplace — never rendered. The legacy fallback has
+                // no real sales aggregate, so the counter stays hidden.
+                sold: 0,
                 fulfilmentType: r.fulfilment_type ?? r.fulfilmentType ?? undefined,
             })));
             setDbCategories(catRes.data || []);
@@ -686,8 +693,14 @@ export function MainContent({
                         <div
                             key={cat.id || idx}
                             onClick={() => handleCategoryClick(cat.name)}
-                            className="bg-white border border-slate-900/[0.06] rounded-2xl p-5 flex flex-col items-center justify-center text-center hover:-translate-y-0.5 hover:border-primary-500/40 hover:shadow-card transition-all duration-300 cursor-pointer relative group h-28 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                            className="bg-white border border-slate-900/[0.06] rounded-2xl p-5 flex flex-col items-center justify-center text-center hover:-translate-y-0.5 hover:border-primary-500/40 hover:shadow-card transition-all duration-300 cursor-pointer relative group min-h-28 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                         >
+                            {/* Mint initial tile (WS12): every category
+                                gets a real visual mark — its initials on
+                                the brand gradient — instead of bare text. */}
+                            <span className="mb-2.5 w-11 h-11 rounded-2xl bg-gradient-to-br from-primary-500 to-teal-500 text-white flex items-center justify-center font-display font-bold text-sm tracking-wide shadow-cta group-hover:scale-105 transition-transform" aria-hidden>
+                                {cat.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w: string) => w.charAt(0)).join("").toUpperCase()}
+                            </span>
                             <span className="text-xs font-semibold text-slate-900 group-hover:text-primary-600 transition-colors uppercase tracking-widest">{cat.name}</span>
                             <span className="mt-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400 bg-slate-100 group-hover:bg-primary-50 group-hover:text-primary-700 px-2 py-0.5 rounded-full transition-colors">{count} {count === 1 ? "product" : "products"}</span>
                         </div>

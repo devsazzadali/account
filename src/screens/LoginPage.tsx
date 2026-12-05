@@ -3,22 +3,28 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { User, Lock, ArrowRight, Zap, Crown, CheckCircle2, Mail, Globe, Loader2, ShieldCheck } from "lucide-react";
+import { User, Lock, ArrowRight, Crown, CheckCircle2, Mail, Globe, Loader2, ShieldCheck } from "lucide-react";
 import { motion } from "framer-motion";
 import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
 import { toast } from "react-hot-toast";
 import { lsGet, lsSet } from "@/src/lib/storage";
-import { BrandWordmark } from "@/src/components/BrandMark";
+import { BrandWordmark, BrandTile } from "@/src/components/BrandMark";
 import { useStoreBrand } from "@/src/lib/useStoreBrand";
+import { useHydrated, useRedirectIfAuthed, FormError, AuthNoscript } from "@/src/lib/auth-ui";
 
 
 export function LoginPage() {
   const brand = useStoreBrand();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const hydrated = useHydrated();
   const router = useRouter();
+  // PA-2 / WS5-F7: already signed in → straight to the dashboard.
+  useRedirectIfAuthed();
 
   // F-14: honour the ?next= target the visitor was sent here with
   // (e.g. /login?next=%2Fdashboard%3Ftab%3Dmessages from Contact Seller).
@@ -46,54 +52,72 @@ export function LoginPage() {
       });
       if (error) throw error;
     } catch (err: any) {
+      setFormError(err.message || "Social sign-in failed");
       toast.error("Social Authentication Error: " + err.message);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
-    
+    setFormError(null);
+
     try {
         const { data: authData, error: authError } = await auth.signInWithPassword({
             email,
-            password
+            password,
+            rememberMe
         });
 
         if (authError) throw authError;
 
-        if (authData.user) {
-            // Check role from profiles
-            const { data: profile, error: profileError } = await db
+        // WS5-F6: a 200 with no user used to fall through silently and
+        // leave the user sitting on the form. Every non-success path
+        // now surfaces a visible error.
+        if (!authData.user) {
+            throw new Error("Sign-in did not complete — no session was created. Please try again.");
+        }
+
+        // Check role from profiles — BOUNDED (WS5-F6): this lookup used
+        // to be awaited with no timeout after the session was already
+        // created, so a slow data API stranded a signed-in user on the
+        // login form for 15–30s+. After 8s we stop waiting and take the
+        // normal buyer path; the role is re-read on the next page.
+        const profileResult = await Promise.race([
+            db
                 .from('profiles')
                 .select('role, username')
                 .eq('id', authData.user.id)
-                .single();
+                .single(),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+        ]).catch(() => null);
+        const profile = profileResult?.data ?? null;
 
-            // F-14: the audit found a soft router.push after login could
-            // leave the user sitting on the login form even though the
-            // session was created. A hard navigation cannot stall that
-            // way — the session cookie is already set at this point.
-            if (profile) {
-                lsSet("userRole", profile.role);
-                lsSet("username", profile.username || "User");
+        // F-14: the audit found a soft router.push after login could
+        // leave the user sitting on the login form even though the
+        // session was created. A hard navigation cannot stall that
+        // way — the session cookie is already set at this point.
+        if (profile) {
+            lsSet("userRole", profile.role);
+            lsSet("username", profile.username || "User");
 
-                if (profile.role === 'admin' || profile.role === 'moderator') {
-                    // Staff land in the console; managers (moderator) are
-                    // redirected onward to the orders view inside it.
-                    window.location.assign("/admin");
-                } else {
-                    window.location.assign(nextPath() || "/dashboard");
-                }
+            if (profile.role === 'admin' || profile.role === 'moderator') {
+                // Staff land in the console; managers (moderator) are
+                // redirected onward to the orders view inside it.
+                window.location.assign("/admin");
             } else {
-                // Fallback if profile trigger hasn't finished
-                lsSet("userRole", "user");
                 window.location.assign(nextPath() || "/dashboard");
             }
+        } else {
+            // Fallback if profile trigger hasn't finished
+            lsSet("userRole", "user");
+            window.location.assign(nextPath() || "/dashboard");
         }
     } catch (err: any) {
-        toast.error("Access Denied: " + err.message);
-    } finally {
+        const message = err?.message || "Sign-in failed. Please try again.";
+        setFormError(message);
+        toast.error("Access Denied: " + message);
         setLoading(false);
     }
   };
@@ -111,9 +135,7 @@ export function LoginPage() {
                 {brand.logoUrl ? (
                     <img src={brand.logoUrl} alt={brand.name} className="w-10 h-10 rounded-xl object-cover border border-slate-200 shadow-sm group-hover:scale-110 transition-transform" />
                 ) : (
-                    <div className="w-10 h-10 rounded-xl bg-white backdrop-blur-md border border-slate-200 flex items-center justify-center group-hover:scale-110 transition-transform shadow-sm">
-                        <Zap className="w-6 h-6 text-[#1dbf73] fill-current" />
-                    </div>
+                    <BrandTile size={40} />
                 )}
                 <span className="text-2xl font-display font-bold text-slate-900 tracking-tight"><BrandWordmark brand={brand} accentClassName="text-[#1dbf73]" builtin={<>Account<span className="text-[#1dbf73]">Store</span></>} /></span>
             </Link>
@@ -175,7 +197,7 @@ export function LoginPage() {
                 {brand.logoUrl ? (
                     <img src={brand.logoUrl} alt={brand.name} className="w-8 h-8 rounded-lg object-cover" />
                 ) : (
-                    <Zap className="w-6 h-6 text-[#1dbf73] fill-current" />
+                    <BrandTile size={32} />
                 )}
                 <span className="text-xl font-display font-bold text-slate-900"><BrandWordmark brand={brand} accentClassName="text-[#1dbf73]" builtin={<>Account<span className="text-[#1dbf73]">Store</span></>} /></span>
             </Link>
@@ -192,20 +214,22 @@ export function LoginPage() {
                 <p className="text-slate-500">Enter your credentials to access your account.</p>
             </div>
 
+            <AuthNoscript />
             <form onSubmit={handleSubmit} className="space-y-6">
+                <FormError message={formError} />
                 <div className="space-y-4">
                     <div>
-                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 ml-1">Email / Username</label>
+                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 ml-1">Email</label>
                         <div className="relative group">
                             <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                                 <User className="h-5 w-5 text-slate-300 group-focus-within:text-[#1dbf73] transition-colors" />
                             </div>
                             <input
-                                type="text"
+                                type="email"
                                 required
-                                autoComplete="username"
+                                autoComplete="email"
                                 inputMode="email"
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-[#1dbf73] focus:ring-4 focus:ring-[#1dbf73]/10 transition-all shadow-sm"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1dbf73] focus:ring-4 focus:ring-[#1dbf73]/10 transition-all shadow-sm"
                                 placeholder="name@domain.com"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
@@ -226,7 +250,7 @@ export function LoginPage() {
                                 type="password"
                                 required
                                 autoComplete="current-password"
-                                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-[#1dbf73] focus:ring-4 focus:ring-[#1dbf73]/10 transition-all shadow-sm"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1dbf73] focus:ring-4 focus:ring-[#1dbf73]/10 transition-all shadow-sm"
                                 placeholder="••••••••"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
@@ -236,17 +260,27 @@ export function LoginPage() {
                 </div>
 
                 <div className="flex items-center gap-3 ml-1 py-1">
-                    <input type="checkbox" id="remember" className="w-5 h-5 rounded border-slate-200 bg-slate-50 text-[#1dbf73] focus:ring-[#1dbf73]/20" />
-                    <label htmlFor="remember" className="text-xs text-slate-500 cursor-pointer select-none">Remember me for 30 days</label>
+                    <input type="checkbox" id="remember" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} className="w-5 h-5 rounded border-slate-200 bg-slate-50 text-[#1dbf73] focus:ring-[#1dbf73]/20" />
+                    {/* WS5-F10: the checkbox is now actually sent to Neon
+                        Auth as rememberMe. Platform limit: Neon caps the
+                        session itself at ~7 days, so the honest promise
+                        is "keep me signed in on this device" — unticking
+                        makes the session end when the browser closes. */}
+                    <label htmlFor="remember" className="text-xs text-slate-500 cursor-pointer select-none">Remember me on this device</label>
                 </div>
 
                 <button
                     type="submit"
-                    disabled={loading}
+                    disabled={!hydrated || loading}
                     className="w-full bg-gradient-to-r from-[#1dbf73] to-[#19a463] hover:from-[#19a463] hover:to-[#148852] text-white font-bold py-4 rounded-xl shadow-lg shadow-[#1dbf73]/20 transition-all duration-300 flex items-center justify-center gap-2 group transform hover:-translate-y-0.5 disabled:opacity-50 disabled:transform-none"
                 >
                     {loading ? (
-                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <>
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                            Signing in…
+                        </>
+                    ) : !hydrated ? (
+                        "Loading…"
                     ) : (
                         <>
                             Sign In
@@ -267,6 +301,7 @@ export function LoginPage() {
                 <div>
                     <button
                         type="button"
+                        disabled={!hydrated}
                         onClick={() => handleSocialLogin('google')}
                         className="w-full flex items-center justify-center gap-2 py-3.5 min-h-[44px] rounded-xl border border-slate-100 bg-white shadow-sm transition-all duration-300 hover:bg-red-50 hover:text-red-600"
                     >

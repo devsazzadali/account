@@ -3,14 +3,15 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { User, Lock, Mail, Shield, Zap, ArrowRight, CheckCircle2, Globe, Loader2 } from "lucide-react";
+import { User, Lock, Mail, Shield, ArrowRight, CheckCircle2, Globe, Loader2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
 import { toast } from "react-hot-toast";
 import { lsGet, lsSet } from "@/src/lib/storage";
-import { BrandWordmark } from "@/src/components/BrandMark";
+import { BrandWordmark, BrandTile } from "@/src/components/BrandMark";
 import { useStoreBrand } from "@/src/lib/useStoreBrand";
+import { useHydrated, useRedirectIfAuthed, FormError, PasswordRules, AuthNoscript } from "@/src/lib/auth-ui";
 
 
 export function SignupPage() {
@@ -20,7 +21,12 @@ export function SignupPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [verifyPending, setVerifyPending] = useState(false);
+  const hydrated = useHydrated();
   const router = useRouter();
+  // PA-2 / WS5-F7: already signed in → straight to the dashboard.
+  useRedirectIfAuthed();
 
   // Fix Round 7 (item 10): only providers actually enabled on the
   // hosted Neon Auth project get a button — Google yes, GitHub no
@@ -35,13 +41,23 @@ export function SignupPage() {
       });
       if (error) throw error;
     } catch (err: any) {
+      setFormError(err.message || "Social sign-in failed");
       toast.error("Social Registration Error: " + err.message);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    setFormError(null);
+    // WS5-F9: the rules are printed under the field, and the failure is
+    // shown inline BEFORE any network call — never a silent rejection.
+    if (password.length < 8) {
+        setFormError("Your password is too short — use at least 8 characters.");
+        return;
+    }
     if (password !== confirmPassword) {
+        setFormError("Passwords do not match");
         toast.error("Passwords do not match");
         return;
     }
@@ -54,7 +70,7 @@ export function SignupPage() {
         // it — but nothing user-facing should present the email local
         // part as the person's name anymore.
         const displayName = name.trim();
-        const { data, error } = await auth.signUp({
+        const { data, error, pendingVerification } = await auth.signUp({
             email,
             password,
             options: {
@@ -67,15 +83,32 @@ export function SignupPage() {
 
         if (error) throw error;
 
-        if (data.user) {
+        // WS5-F2: auth.signUp now verifies against a real get-session
+        // round-trip, so reaching here with a session means the account
+        // AND the sign-in genuinely exist. A created-but-unverified
+        // account gets its own honest state instead of a fake success.
+        if (pendingVerification) {
+            setVerifyPending(true);
+            setLoading(false);
+            return;
+        }
+
+        if (data.user && data.session) {
             toast.success("Account created! Please check your email for verification if required.");
             lsSet("userRole", "user");
             lsSet("username", email.split('@')[0]);
-            router.push("/dashboard");
+            // Hard navigation (same F-14 class as login): a soft
+            // router.push could leave a registered user sitting on the
+            // signup form.
+            window.location.assign("/dashboard");
+            return;
         }
+
+        throw new Error("Registration did not complete — please try again.");
     } catch (err: any) {
-        toast.error("Registration Error: " + err.message);
-    } finally {
+        const message = err?.message || "Registration failed. Please try again.";
+        setFormError(message);
+        toast.error("Registration Error: " + message);
         setLoading(false);
     }
   };
@@ -93,9 +126,7 @@ export function SignupPage() {
                 {brand.logoUrl ? (
                     <img src={brand.logoUrl} alt={brand.name} className="w-10 h-10 rounded-xl object-cover border border-white/20 group-hover:scale-110 transition-transform" />
                 ) : (
-                    <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center group-hover:scale-110 transition-transform">
-                        <Zap className="w-6 h-6 text-primary-400 fill-current" />
-                    </div>
+                    <BrandTile size={40} />
                 )}
                 <span className="text-2xl font-display font-bold text-white tracking-tight"><BrandWordmark brand={brand} accentClassName="text-primary-400" builtin={<>Account<span className="text-primary-400">Store</span></>} /></span>
             </Link>
@@ -150,7 +181,7 @@ export function SignupPage() {
                 {brand.logoUrl ? (
                     <img src={brand.logoUrl} alt={brand.name} className="w-8 h-8 rounded-lg object-cover" />
                 ) : (
-                    <Zap className="w-6 h-6 text-primary-600 fill-current" />
+                    <BrandTile size={32} />
                 )}
                 <span className="text-xl font-display font-bold text-slate-900"><BrandWordmark brand={brand} accentClassName="text-primary-600" builtin={<>Account<span className="text-primary-600">Store</span></>} /></span>
             </Link>
@@ -167,7 +198,20 @@ export function SignupPage() {
                 <p className="text-slate-500">Join the elite community of digital asset owners.</p>
             </div>
 
+            <AuthNoscript />
+            {verifyPending ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-6 py-6 text-center">
+                <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
+                <h3 className="text-lg font-bold text-slate-900 mb-2">Account created</h3>
+                <p className="text-sm text-slate-600 leading-relaxed mb-5">
+                  We sent a verification email to <span className="font-bold text-slate-900">{email}</span>.
+                  Open it to verify your address, then sign in.
+                </p>
+                <Link href="/login" className="inline-block py-2 text-primary-600 font-bold hover:text-primary-500 transition-colors underline underline-offset-4">Go to sign in</Link>
+              </div>
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
+                <FormError message={formError} />
                 <div className="space-y-4">
                     <div className="grid grid-cols-1 gap-4">
                         <div>
@@ -180,7 +224,7 @@ export function SignupPage() {
                                     type="text"
                                     required
                                     autoComplete="name"
-                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
                                     placeholder="Your full name"
                                     value={name}
                                     onChange={(e) => setName(e.target.value)}
@@ -196,7 +240,7 @@ export function SignupPage() {
                                 <input
                                     type="email" autoComplete="email"
                                     required
-                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
                                     placeholder="you@domain.com"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
@@ -215,12 +259,14 @@ export function SignupPage() {
                                 <input
                                     type="password" autoComplete="new-password"
                                     required
-                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
+                                    minLength={8}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
                                     placeholder="••••••••"
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                 />
                             </div>
+                            <div className="mt-2"><PasswordRules /></div>
                         </div>
                         <div>
                             <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 ml-1">Confirm</label>
@@ -231,7 +277,7 @@ export function SignupPage() {
                                 <input
                                     type="password" autoComplete="new-password"
                                     required
-                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
                                     placeholder="••••••••"
                                     value={confirmPassword}
                                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -250,11 +296,16 @@ export function SignupPage() {
 
                 <button
                     type="submit"
-                    disabled={loading}
+                    disabled={!hydrated || loading}
                     className="w-full bg-gradient-to-r from-primary-600 to-primary-500 hover:from-primary-500 hover:to-primary-400 text-white font-bold py-4 rounded-xl shadow-lg shadow-primary-500/20 transition-all duration-300 flex items-center justify-center gap-2 group transform hover:-translate-y-0.5 disabled:opacity-50 disabled:transform-none"
                 >
                     {loading ? (
-                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <>
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                            Creating account…
+                        </>
+                    ) : !hydrated ? (
+                        "Loading…"
                     ) : (
                         <>
                             Create Account
@@ -275,6 +326,7 @@ export function SignupPage() {
                 <div>
                     <button
                         type="button"
+                        disabled={!hydrated}
                         onClick={() => handleSocialLogin('google')}
                         className="w-full flex items-center justify-center gap-2 py-3.5 min-h-[44px] rounded-xl border border-slate-100 bg-white shadow-sm transition-all duration-300 hover:bg-red-50 hover:text-red-600"
                     >
@@ -283,6 +335,7 @@ export function SignupPage() {
                     </button>
                 </div>
             </form>
+            )}
 
             <div className="mt-12 text-center text-sm">
                 <span className="text-slate-500">Already have an account? </span>

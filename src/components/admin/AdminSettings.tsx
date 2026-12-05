@@ -10,7 +10,7 @@
 // reported as status in the Integrations panel.
 
 import React, { useEffect, useState } from "react";
-import { Shield, CreditCard, Save, Globe, Check, Loader2, AlertCircle } from "lucide-react";
+import { Shield, CreditCard, Save, Globe, Check, Loader2, AlertCircle, Landmark, Plus, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 
 const TABS = ["General", "Payments", "Integrations"] as const;
@@ -23,6 +23,9 @@ interface Settings {
   stripe_publishable_key: string;
   stripe_enabled: string; // "true" | "false"
   service_fee_usd?: string;
+  manual_enabled?: string; // "true" | "false"
+  manual_instructions?: string;
+  manual_methods?: string; // JSON array — edited via structured state below
   paypal_client_id: string;
   paypal_enabled: string; // "true" | "false"
   // Z2U alignment P0: storefront appearance + visibility controls.
@@ -63,6 +66,33 @@ export function AdminSettings() {
   const [stripeWebhookInput, setStripeWebhookInput] = useState("");
   const [paypalSecretInput, setPaypalSecretInput] = useState("");
   const [clearSecrets, setClearSecrets] = useState<Record<string, boolean>>({});
+  // Manual payment methods (owner decision 2026-12-05): edited as
+  // structured rows, serialised to the manual_methods JSON setting on
+  // save. Mirrors DEFAULT_MANUAL_METHODS in settings-store.ts.
+  interface ManualMethodDraft { id: string; label: string; details: string; instructions: string }
+  const [manualMethods, setManualMethods] = useState<ManualMethodDraft[]>([]);
+
+  useEffect(() => {
+    if (!settings) return;
+    try {
+      const parsed = settings.manual_methods ? JSON.parse(settings.manual_methods) : null;
+      if (Array.isArray(parsed) && parsed.length) {
+        setManualMethods(parsed.map((m: any, i: number) => ({
+          id: String(m?.id || `method-${i + 1}`),
+          label: String(m?.label || ""),
+          details: String(m?.details || ""),
+          instructions: String(m?.instructions || ""),
+        })));
+        return;
+      }
+    } catch { /* fall through to defaults */ }
+    setManualMethods([
+      { id: "bank-transfer-usd", label: "Bank Transfer (USD)", details: "", instructions: "Send the exact USD amount by international bank transfer, then submit your transfer reference." },
+      { id: "wise", label: "Wise", details: "", instructions: "Send the USD amount to the Wise account shown, then submit your Wise transfer reference." },
+      { id: "payoneer", label: "Payoneer", details: "", instructions: "Send the USD amount to the Payoneer account shown, then submit your transaction ID." },
+    ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.manual_methods]);
 
   async function load() {
     try {
@@ -84,6 +114,7 @@ export function AdminSettings() {
     setSaving(true);
     try {
       const body: Record<string, unknown> = { ...settings };
+      body.manual_methods = JSON.stringify(manualMethods.filter((m) => m.label.trim()));
       // Write-only secrets: send a value only when the admin typed one;
       // send `<key>__clear` when a removal was requested. The response
       // never contains the secrets themselves.
@@ -127,6 +158,7 @@ export function AdminSettings() {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("bucket", "branding");
       const res = await fetch("/api/upload", { method: "POST", credentials: "same-origin", body: fd });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Upload failed");
@@ -248,7 +280,84 @@ export function AdminSettings() {
               <SaveBar saving={saving} saved={saved} onSave={handleSave} />
             </SectionCard>
 
-            <SectionCard title="Card Payments — Stripe">
+            <SectionCard title="Manual Payments — International (the live payment rail)">
+              <div className="flex gap-3 bg-primary-50 border border-primary-100 rounded-2xl p-4">
+                <Landmark size={18} className="text-primary-600 shrink-0 mt-0.5" />
+                <p className="text-[12px] text-slate-600 font-medium leading-relaxed">
+                  Payments are <strong>manual</strong> (owner decision 2026-12-05): buyers send USD by one of the
+                  methods below, submit a claim from their wallet page, and a full admin verifies it in
+                  Admin → Payments before the wallet is credited. This store is international only — do not
+                  add local mobile-money methods here.
+                </p>
+              </div>
+              <ToggleRow
+                label="Manual payments enabled"
+                onText="Buyers can submit top-up claims from their wallet page"
+                offText="The claim form is hidden and new claims are refused"
+                value={settings.manual_enabled !== "false"}
+                onChange={(on) => set("manual_enabled", on ? "true" : "false")}
+              />
+              <Field label="Payment instructions (shown to buyers on the wallet page)" source={sources.manual_instructions}>
+                <textarea
+                  value={settings.manual_instructions || ""}
+                  onChange={(e) => set("manual_instructions", e.target.value)}
+                  rows={5}
+                  placeholder={"This store accepts manual payments in USD. To add money to your wallet:\n1. Send the amount using one of the payment methods below.\n2. Submit the claim form with the method, amount and your transfer reference.\n3. Our team verifies the payment and credits your wallet."}
+                  className={`${inputCls} resize-none`}
+                />
+              </Field>
+              <div className="space-y-3">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Payment methods (label + where buyers send the money)</label>
+                {manualMethods.map((m, i) => (
+                  <div key={m.id || i} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <input
+                        value={m.label}
+                        onChange={(e) => setManualMethods((list) => list.map((x, xi) => xi === i ? { ...x, label: e.target.value } : x))}
+                        placeholder="Method label — e.g. Bank Transfer (USD)"
+                        className={`${inputCls} flex-1`}
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setManualMethods((list) => list.filter((_, xi) => xi !== i))}
+                        className="px-3 py-3 bg-white border border-red-200 text-red-600 rounded-2xl text-[10px] font-bold uppercase tracking-wider hover:bg-red-50 transition-all flex items-center gap-1.5 shrink-0"
+                      >
+                        <Trash2 size={12} /> Remove
+                      </button>
+                    </div>
+                    <textarea
+                      value={m.details}
+                      onChange={(e) => setManualMethods((list) => list.map((x, xi) => xi === i ? { ...x, details: e.target.value } : x))}
+                      rows={3}
+                      placeholder={"Payment details buyers send to — e.g.\nBank: …  Account name: …  Account number: …  SWIFT/BIC: …"}
+                      className={`${inputCls} resize-none`}
+                    />
+                    <input
+                      value={m.instructions}
+                      onChange={(e) => setManualMethods((list) => list.map((x, xi) => xi === i ? { ...x, instructions: e.target.value } : x))}
+                      placeholder="Short note for this method (optional)"
+                      className={inputCls}
+                      autoComplete="off"
+                    />
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setManualMethods((list) => [...list, { id: `method-${Date.now()}`, label: "", details: "", instructions: "" }])}
+                  className="px-4 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl text-[10px] font-bold uppercase tracking-wider hover:bg-slate-50 transition-all flex items-center gap-2"
+                >
+                  <Plus size={12} /> Add method
+                </button>
+                <p className="text-[11px] text-slate-400 font-medium leading-relaxed">
+                  Payment details are shown only to signed-in buyers on the wallet page. A method with empty
+                  details still appears — fill the details in before buyers rely on it.
+                </p>
+              </div>
+              <SaveBar saving={saving} saved={saved} onSave={handleSave} />
+            </SectionCard>
+
+            <SectionCard title="Card Payments — Stripe (dormant — not offered to buyers)">
               {integrations && (
                 <MethodStatus
                   enabled={integrations.stripe.enabled}
@@ -258,7 +367,7 @@ export function AdminSettings() {
                       ? "Credentials are saved but Stripe is switched OFF below — card checkout is disabled."
                       : integrations.stripe.toggle_on && !integrations.stripe.configured
                         ? "Stripe is switched on but no secret key is saved yet — card checkout stays disabled until a real secret key exists. The switch alone never fakes a live method."
-                        : "Not configured — add your Stripe keys below to enable card checkout and card wallet top-ups."}
+                        : "Not configured — Stripe is dormant: this store takes manual payments only (see Manual Payments above), so no card keys are needed."}
                 />
               )}
               <ToggleRow
@@ -342,7 +451,14 @@ export function AdminSettings() {
             {integrations && (
               <div className="space-y-3">
                 <StatusRow
-                  label="Stripe (card payments)"
+                  label="Manual payments (the live rail)"
+                  ok={settings.manual_enabled !== "false"}
+                  detail={settings.manual_enabled !== "false"
+                    ? `Live — ${manualMethods.filter((m) => m.label.trim()).length} method(s) configured; buyers claim from their wallet page and full admins verify under Admin → Payments`
+                    : "Switched OFF in Settings → Payments — buyers cannot submit top-up claims"}
+                />
+                <StatusRow
+                  label="Stripe (card payments — dormant)"
                   ok={integrations.stripe.enabled}
                   detail={integrations.stripe.enabled
                     ? `Live — credentials from ${integrations.stripe.key_source === "store_settings" ? "store settings" : "environment"}; publishable key ${integrations.stripe.publishable_key_set ? "set" : "missing"}, webhook secret ${integrations.stripe.webhook_secret_set ? "set" : "missing"}`
