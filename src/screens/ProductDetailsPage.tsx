@@ -12,6 +12,19 @@ import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
 import { SellerTrustCard, DeliveryTimeline, TrustBadges } from "../components/ProductTrustSystem";
 import { deliveryInfo, etaLine } from "../lib/fulfilment";
+
+/** WS7-3: imported descriptions carry an "Instantly Delivery" claim
+ *  line — no product in this store is delivered instantly, so claim
+ *  lines are stripped at render; the delivery box beside the
+ *  description states the product's real fulfilment type. */
+function stripInstantClaims(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !(/instant/i.test(line) && /deliver/i.test(line)))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 import { StoreClosedBanner } from "../components/StoreClosedBanner";
 import { PageLoader } from "../components/SkeletonUI";
 import { ProductImage } from "../components/ProductImage";
@@ -78,6 +91,23 @@ export function ProductDetailsPage({
   // same /api/wallet read the header chip uses). Stays null for
   // signed-out visitors — the line simply doesn't render.
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  // WS7-4: the sticky bar's "Total" must be the number checkout will
+  // actually charge — product price plus the configured service fee
+  // (same /api/payments/config source checkout reads; fee is 0 unless
+  // an admin sets one, and never applies to a $0 merchandise total).
+  const [serviceFee, setServiceFee] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/payments/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!cancelled && j) setServiceFee(Number(j.service_fee) || 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   useEffect(() => {
     let cancelled = false;
     auth.getSession().then(({ data: { session } }) => {
@@ -201,9 +231,9 @@ export function ProductDetailsPage({
       {/* Breadcrumbs */}
       <div className="border-b border-slate-900/[0.07] bg-white/75 backdrop-blur-md sticky top-16 z-30 shadow-header">
           <div className="container mx-auto px-4 py-4 flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-              <Link href="/" className="hover:text-primary-600 transition-colors py-1">Marketplace</Link>
+              <Link href="/" className="hover:text-primary-600 transition-colors py-1">Store</Link>
               <ChevronRight size={12} />
-              <span className="text-primary-600">{product.category || "Gaming Assets"}</span>
+              <span className="text-primary-600">{product.category || "Digital Accounts"}</span>
               <ChevronRight size={12} />
               <span className="truncate max-w-[200px] text-slate-900">{product.title}</span>
           </div>
@@ -325,7 +355,7 @@ export function ProductDetailsPage({
                         {activeTab === "details" && (
                             <div className="space-y-6">
                                 <p className="text-slate-700 text-base sm:text-lg font-medium whitespace-pre-wrap">
-                                    {product.description ? product.description.split('--- Properties ---')[0].trim() : "Detailed digital asset specification is currently being synchronized."}
+                                    {product.description ? stripInstantClaims(product.description.split('--- Properties ---')[0]) || "Detailed digital asset specification is currently being synchronized." : "Detailed digital asset specification is currently being synchronized."}
                                 </p>
                                 <div className="p-6 sm:p-8 bg-primary-50 rounded-3xl border border-primary-100">
                                     <h4 className="text-slate-900 font-bold mb-4 flex items-center gap-2">
@@ -580,7 +610,7 @@ export function ProductDetailsPage({
                             onClick={handleContactSeller}
                             className="btn-secondary flex items-center justify-center gap-2 py-4 rounded-2xl text-[10px] font-bold uppercase tracking-widest"
                          >
-                            <MessageSquare size={16} /> Contact Seller
+                            <MessageSquare size={16} /> Contact Store
                          </button>
                          <button 
                             onClick={handleCopyLink}
@@ -606,7 +636,7 @@ export function ProductDetailsPage({
                 </p>
 
                 {/* Trust Badges */}
-                <TrustBadges fulfilmentType={fulfilment} />
+                <TrustBadges fulfilmentType={fulfilment} stock={product.stock} />
               </div>
             </div>
 
@@ -634,7 +664,10 @@ export function ProductDetailsPage({
             <div className="flex items-center gap-3">
               <div className="min-w-0 shrink-0">
                 <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400 leading-none">Total</div>
-                <div className="font-display text-xl font-bold text-slate-900 leading-tight tabular-nums">${(unitPrice * qty).toFixed(2)}</div>
+                <div className="font-display text-xl font-bold text-slate-900 leading-tight tabular-nums">${(unitPrice * qty + (unitPrice * qty > 0 ? serviceFee : 0)).toFixed(2)}</div>
+                {serviceFee > 0 && unitPrice * qty > 0 && (
+                  <div className="text-[9px] font-semibold text-slate-400 leading-none mt-0.5">incl. ${serviceFee.toFixed(2)} service fee</div>
+                )}
               </div>
               <Link
                 href={`/checkout/${product.id}?quantity=${qty}${activeVariant ? `&variant=${encodeURIComponent(activeVariant.label)}` : ""}`}

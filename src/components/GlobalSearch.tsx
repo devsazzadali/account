@@ -88,7 +88,7 @@ export function GlobalSearch({ onClose }: { onClose?: () => void }) {
           ref={inputRef}
           value={query}
           onChange={e => setQuery(e.target.value)}
-          placeholder="Search accounts, games, subscriptions..."
+          placeholder="Search accounts, subscriptions..."
           className="flex-1 bg-transparent text-slate-900 font-medium text-sm placeholder:text-slate-300 focus:outline-none"
         />
         {query && (

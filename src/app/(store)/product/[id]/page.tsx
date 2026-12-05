@@ -42,14 +42,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return {
       title: "Product Not Found",
       description:
-        "This product is no longer available on Account Store One. Browse the marketplace for verified premium accounts and subscriptions.",
+        "This product is no longer available on Account Store One. Browse the store for verified premium accounts and subscriptions.",
       robots: { index: false, follow: true },
     };
   }
 
-  const raw =
-    cleanDescription(product.description) ||
-    `Buy ${product.title} — verified premium digital account with instant delivery, escrow buyer protection and 24/7 support on Account Store One.`;
+  // WS7-17: the meta/JSON-LD description is composed from structured
+  // fields — the raw imported description is a spec fragment ("Works
+  // on: Windows / Instantly Delivery / 30 Days") and must never be what
+  // Google or a shared link shows.
+  const raw = `Buy ${product.title}${product.category ? ` (${product.category})` : ""} from Account Store One — a single verified seller. Delivered personally into your order vault, with escrow buyer protection on every order.`;
   const description = raw.length > 160 ? `${raw.slice(0, 157)}...` : raw;
   const title = `${product.title} — Buy Online`;
 
@@ -57,7 +59,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title,
     description,
     keywords: product.category
-      ? [product.title, product.category, "buy account", "instant delivery"]
+      ? [product.title, product.category, "buy account", "escrow protected"]
       : undefined,
     alternates: { canonical: `/product/${product.id}` },
     openGraph: {
@@ -86,7 +88,7 @@ export default async function ProductPage({ params }: Props) {
   const faqs = await getCategoryFaqs(product.category);
 
   const crumbs: { name: string; path: string }[] = [
-    { name: "Marketplace", path: "/" },
+    { name: "Store", path: "/" },
   ];
   if (product.category) {
     // Category landing pages don't exist as routes yet (see
@@ -103,7 +105,7 @@ export default async function ProductPage({ params }: Props) {
           productJsonLd({
             id: product.id,
             title: product.title,
-            description: product.description,
+            description: `Buy ${product.title}${product.category ? ` (${product.category})` : ""} from Account Store One — a single verified seller. Delivered personally into your order vault, with escrow buyer protection on every order.`,
             image: product.image,
             price: product.price,
             stock: product.stock,

@@ -16,8 +16,8 @@ export default function PrivacyPage() {
         {
           heading: "Data we collect",
           body: [
-            "Account data: your name/username, email address, and a securely hashed password (or your identity-provider profile if you sign in with Google or GitHub).",
-            "Order data: the products you order, amounts, payment status, delivery status, and any dispute you open. Card payments are processed by Stripe on its secure checkout page — we receive the payment confirmation and its reference from Stripe and never see or store your full card number. Wallet payments settle from your store wallet balance, which is funded by card top-ups and by refunds.",
+            "Account data: your name/username, email address, and a securely hashed password (or your identity-provider profile if you sign in with Google).",
+            "Order data: the products you order, amounts, payment status, delivery status, and any dispute you open. Orders are paid from your store wallet balance. Wallet top-ups are manual transfers (bank transfer, Wise or Payoneer): you send the transfer to the details shown on the wallet page and report its reference, and we record the method, amount and reference you report so the store can verify and credit it.",
             "Wallet data: your balance and the ledger of credits and debits (top-ups, purchases, refunds, adjustments).",
             "Support data: messages you send us through the support chat or your dashboard.",
             "Technical data: the session cookie needed to keep you signed in, and standard request logs.",
@@ -32,7 +32,7 @@ export default function PrivacyPage() {
         {
           heading: "Who receives it",
           body: [
-            "Our infrastructure providers process data on our behalf: the database and authentication provider that hosts accounts, and Stripe when you choose card payment (Stripe receives the payment details needed to process the card transaction; we never see or store your full card number). We disclose data only where required by law or to protect the store and its buyers from fraud.",
+            "Our infrastructure providers process data on our behalf: the database and authentication provider that hosts accounts, and the email provider that sends account and order emails. The transfer you make to top up your wallet is handled by your own bank or payment service (such as Wise or Payoneer) under their terms. We disclose data only where required by law or to protect the store and its buyers from fraud.",
           ],
         },
         {

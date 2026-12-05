@@ -49,8 +49,8 @@ export function SellerTrustCard() {
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        <StatPill icon={<TrendingUp size={13} />} label="Orders Done" value={String(stats?.completed_orders ?? 0)} color="blue" />
-        <StatPill icon={<Star size={13} />} label="Reviews" value={String(stats?.total_reviews ?? 0)} color="emerald" />
+        <StatPill icon={<TrendingUp size={13} />} label="Orders Done" value={stats ? String(stats.completed_orders ?? 0) : "—"} color="blue" />
+        <StatPill icon={<Star size={13} />} label="Reviews" value={stats ? String(stats.total_reviews ?? 0) : "—"} color="emerald" />
         <StatPill icon={<AlertTriangle size={13} />} label="Disputes 90d" value={stats?.dispute_rate_90d === null || stats?.dispute_rate_90d === undefined ? "—" : `${stats.dispute_rate_90d}%`} color="slate" />
       </div>
 
@@ -205,12 +205,16 @@ export function DeliveryTimeline({ fulfilmentType }: { fulfilmentType?: string |
 }
 
 // ── Trust Badges Row ───────────────────────────────────────────
-export function TrustBadges({ fulfilmentType }: { fulfilmentType?: string | null } = {}) {
+export function TrustBadges({ fulfilmentType, stock }: { fulfilmentType?: string | null; stock?: number | null } = {}) {
   const info = deliveryInfo(fulfilmentType);
   const badges = [
     { icon: <ShieldCheck size={16} />, label: "Escrow Protected" },
     { icon: info.type === "instant" ? <Zap size={16} /> : <Clock size={16} />, label: info.label },
-    { icon: <Award size={16} />,       label: "Verified Stock" },
+    // WS7-10: "Verified Stock" is a claim about availability — it is
+    // only shown when the product actually has stock.
+    ...(stock === undefined || stock === null || stock > 0
+      ? [{ icon: <Award size={16} />, label: "Verified Stock" }]
+      : []),
     { icon: <Star size={16} />,        label: "Rated by Buyers" },
   ];
   return (

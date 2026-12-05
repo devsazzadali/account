@@ -312,7 +312,7 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
           <SummaryCard
             icon={<ShieldCheck size={22} />}
             label="Account"
-            value={profile?.is_premium ? "Premium" : "Standard"}
+            value={profile?.is_premium ? "Premium" : "Buyer"}
             valueSmall
             sub={emailVerified ? "Email verified" : "Email not verified"}
             actionLabel="Account Settings"
@@ -374,7 +374,7 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
              <div>
                 <h3 className="text-xl font-black mb-1 text-slate-900">Need help?</h3>
                 <p className="text-sm text-slate-500 font-medium leading-relaxed">
-                   Our support team is available 24/7 and usually replies within about an hour.
+                   Our support team replies every day, usually within a few hours.
                    Send us a message and we&rsquo;ll take care of it — your conversation lives in Messages.
                 </p>
              </div>

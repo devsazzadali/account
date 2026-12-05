@@ -1,9 +1,15 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 
 // Branded error boundary — replaces the Next default crash screen.
-export default function Error({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+// The error is logged and its digest surfaced (WS3 R-1) so a visitor's
+// report can be correlated with server logs.
+export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    console.error("[error-boundary]", error);
+  }, [error]);
   return (
     <main className="min-h-[70vh] flex items-center justify-center px-4 py-16 bg-gradient-to-b from-primary-50/60 via-white to-white">
       <div className="text-center max-w-md">
@@ -17,6 +23,9 @@ export default function Error({ reset }: { error: Error & { digest?: string }; r
           A temporary problem stopped this page from loading. Your orders and
           wallet are safe — try again in a moment.
         </p>
+        {error?.digest ? (
+          <p className="mt-2 text-xs text-slate-400">Reference: {error.digest}</p>
+        ) : null}
         <div className="mt-7 flex items-center justify-center gap-3">
           <button
             onClick={() => reset()}

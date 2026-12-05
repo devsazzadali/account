@@ -15,11 +15,11 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: { absolute: "Account Store One | Premium Marketplace" },
+  title: { absolute: "Account Store One | Digital Accounts & Subscriptions" },
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
   openGraph: {
-    title: "Account Store One | Premium Marketplace",
+    title: "Account Store One | Digital Accounts & Subscriptions",
     description: SITE_DESCRIPTION,
     url: "/",
     // NOTE: a page-level openGraph replaces the layout's wholesale in
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
         url: "/opengraph-image",
         width: 1200,
         height: 630,
-        alt: "Account Store One — Premium Marketplace",
+        alt: "Account Store One — verified digital accounts and subscriptions",
       },
     ],
   },

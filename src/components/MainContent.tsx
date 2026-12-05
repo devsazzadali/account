@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, ThumbsUp, MinusCircle, Zap, Clock, Star, TrendingUp, Award, Plus, Minus, AlertCircle, Check, Briefcase, SlidersHorizontal } from "lucide-react";
+import { Search, ThumbsUp, MinusCircle, Zap, Star, TrendingUp, Award, AlertCircle, Check, Briefcase, SlidersHorizontal } from "lucide-react";
 import { deliveryInfo } from "../lib/fulfilment";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import Link from "next/link";
@@ -49,17 +49,10 @@ function RatingRow({ rating, className = "" }: { rating?: { count: number; avera
 }
 
 const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
-    const [quantity, setQuantity] = useState(1);
     const router = useRouter();
 
-    const handleQuantityChange = (e: React.MouseEvent, change: number) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setQuantity(Math.max(1, quantity + change));
-    };
-
     const handleCardClick = (e: React.MouseEvent) => {
-        // Prevent navigation if the user clicked the quantity buttons or the buy button
+        // Prevent navigation if the user clicked the buy button
         const target = e.target as HTMLElement;
         if (target.closest('button') || target.closest('a')) return;
         router.push(`/product/${item.id}`);
@@ -105,46 +98,43 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
         {/* Real review aggregate (reviews table) — the row exists only
             when buyers have actually reviewed this product. */}
         <RatingRow rating={item.rating} className="mt-1.5" />
-        {/* F-27: delivery badges derive from the product's REAL
-            fulfilmentType — a manual/service product is never
-            labelled "Instant"/"Auto" (and vice versa). */}
-        <div className="flex flex-wrap items-center gap-1.5 mt-2">
-          {(() => {
-            const d = deliveryInfo(item.fulfilmentType);
-            if (d.type === "instant") {
-              return (
-                <>
-                  <span className="flex items-center gap-1 text-[10px] font-semibold text-primary-700 bg-primary-50 px-2 py-1 rounded-md border border-primary-100">
-                    <Zap className="w-3 h-3 text-primary-500 fill-current" /> Instant
-                  </span>
-                  <span className="flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-1 rounded-md border border-blue-100">
-                    <Clock className="w-3 h-3 text-blue-500" /> Auto
-                  </span>
-                </>
-              );
-            }
-            if (d.type === "service") {
-              return (
+        {/* F-27 + benchmark fix (2026-12-05): the badge states a
+            BUYER benefit derived from the product's REAL
+            fulfilmentType — "Instant delivery" or "Service". The old
+            card also wore an "Auto" badge and a "Manual" badge: both
+            name the store's internal fulfilment mechanism, mean
+            nothing to a buyer, and read as unfinished scaffolding
+            text on the live card. Manual delivery is described on
+            the product page (with its real ETA), not badged here. */}
+        {(() => {
+          const d = deliveryInfo(item.fulfilmentType);
+          if (d.type === "instant") {
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-primary-700 bg-primary-50 px-2 py-1 rounded-md border border-primary-100">
+                  <Zap className="w-3 h-3 text-primary-500 fill-current" /> Instant delivery
+                </span>
+              </div>
+            );
+          }
+          if (d.type === "service") {
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
                 <span className="flex items-center gap-1 text-[10px] font-semibold text-violet-700 bg-violet-50 px-2 py-1 rounded-md border border-violet-100">
                   <Briefcase className="w-3 h-3 text-violet-500" /> Service
                 </span>
-              );
-            }
-            return (
-              <span className="flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded-md border border-amber-100">
-                <Clock className="w-3 h-3 text-amber-500" /> Manual
-              </span>
+              </div>
             );
-          })()}
-        </div>
+          }
+          return null;
+        })()}
 
-        {/* Price leads the row now (label stacked over the figure, the
-            way a price should read at a glance); the right side carries
-            the offer's real sold count as quiet social proof instead of
-            leaving the row half empty. */}
+        {/* Price row: the figure needs no "Price" label (benchmark
+            fix, 2026-12-05 — the label was scaffolding text on the
+            live card); the right side carries the offer's real sold
+            count as quiet social proof. */}
         <div className="mt-3 flex items-end justify-between gap-2">
             <div>
-                <div className="text-[9px] text-slate-400 font-bold uppercase tracking-[0.18em] leading-none mb-1">Price</div>
                 <div className="font-display font-bold text-slate-900 text-xl sm:text-2xl leading-none flex items-baseline gap-0.5 tabular-nums">
                     <span className="text-primary-600 text-sm">$</span>
                     {item.price.toFixed(2)}
@@ -158,36 +148,18 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
             )}
         </div>
 
-        {/* Quantity and Buy Button — stacked full-width rows sized for
-            the compact card: 40px stepper targets on their own row,
-            then a full-width 44px Buy Now. Nothing wraps or squeezes
-            at any column width, and every control stays a comfortable
-            touch target. */}
+        {/* Buy Button — a full-width 44px Buy Now. There is NO
+            quantity stepper on the card (benchmark fix, 2026-12-05):
+            a stray "1" on every listing card was scaffolding noise —
+            quantity is chosen on the checkout page, which owns it. */}
         <div className="mt-3 pt-3 border-t border-slate-100 relative z-20">
-            <div className="flex items-center justify-between bg-slate-50 border border-slate-900/[0.08] shadow-[inset_0_1px_3px_rgba(15,23,42,0.05)] rounded-xl p-1">
-                <button
-                    onClick={(e) => handleQuantityChange(e, -1)}
-                    aria-label="Decrease quantity"
-                    className="w-10 h-10 flex items-center justify-center hover:bg-white rounded-lg transition-colors text-slate-400 hover:text-slate-900 shadow-sm"
-                >
-                    <Minus size={15} />
-                </button>
-                <span className="w-7 text-center text-[13px] font-bold text-slate-900">{quantity}</span>
-                <button
-                    onClick={(e) => handleQuantityChange(e, 1)}
-                    aria-label="Increase quantity"
-                    className="w-10 h-10 flex items-center justify-center hover:bg-white rounded-lg transition-colors text-slate-400 hover:text-slate-900 shadow-sm"
-                >
-                    <Plus size={15} />
-                </button>
-            </div>
             {item.stock !== undefined && item.stock <= 0 ? (
               <span className="mt-2 w-full h-11 bg-slate-100 text-slate-400 text-[11px] font-bold uppercase tracking-widest rounded-xl flex items-center justify-center gap-2 cursor-not-allowed">
                 Out of Stock
               </span>
             ) : (
               <Link
-                href={`/checkout/${item.id}?quantity=${quantity}`}
+                href={`/checkout/${item.id}`}
                 className="btn-primary mt-2 w-full h-11 text-[11px] font-bold uppercase tracking-widest rounded-xl flex items-center justify-center gap-2 group/btn"
               >
                 Buy Now
@@ -279,6 +251,7 @@ function toUiReview(r: StoreReview) {
     date: r.createdAt.slice(0, 10),
     rating: r.rating,
     type: r.rating >= 4 ? "positive" : "negative",
+    imported: r.imported ?? false,
   };
 }
 
@@ -358,6 +331,9 @@ export function MainContent({
                 date: (r.created_at || "").slice(0, 10),
                 rating: typeof r.rating === "number" ? r.rating : 0,
                 type: r.rating >= 4 ? "positive" : "negative",
+                // WS7-1: an imported testimonial has no order on this
+                // store (order_id null / Z2U-prefixed import name).
+                imported: !r.order_id || String(r.username || "").startsWith("Z2U"),
             })));
         } catch (err: any) {
             console.error("Fetch Error:", err.message);
@@ -369,7 +345,9 @@ export function MainContent({
   }, []);
 
   const featuredItems = useMemo(() => {
-    return allProducts.slice(0, 3);
+    // WS7-10: the featured rail never leads with a product that cannot
+    // be bought — out-of-stock items are skipped, not showcased.
+    return allProducts.filter((p) => (p.stock ?? 0) > 0).slice(0, 3);
   }, [allProducts]);
 
   const trendingItems = useMemo(() => {
@@ -956,7 +934,11 @@ export function MainContent({
                             </div>
                             <div className="flex flex-col">
                                 <span className="text-xs font-bold text-slate-900 tracking-tight">{review.buyer}</span>
-                                <span className="text-[9px] text-slate-400 uppercase tracking-widest font-bold">Verified Buyer</span>
+                                {review.imported ? (
+                                    <span className="text-[9px] text-slate-400 uppercase tracking-widest font-bold">Review from our Z2U shop</span>
+                                ) : (
+                                    <span className="text-[9px] text-slate-400 uppercase tracking-widest font-bold">Verified Buyer</span>
+                                )}
                             </div>
                         </div>
                         {/* The review's OWN rating from the reviews

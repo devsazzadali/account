@@ -12,6 +12,7 @@ import { lsGet, lsSet } from "@/src/lib/storage";
 import { BrandWordmark, BrandTile } from "@/src/components/BrandMark";
 import { useStoreBrand } from "@/src/lib/useStoreBrand";
 import { useHydrated, useRedirectIfAuthed, FormError, PasswordRules, AuthNoscript } from "@/src/lib/auth-ui";
+import { VerifyEmailOtp } from "@/src/components/VerifyEmailOtp";
 
 
 export function SignupPage() {
@@ -138,15 +139,15 @@ export function SignupPage() {
                 className="max-w-md"
             >
                 <h1 className="text-5xl font-display font-bold text-white leading-tight mb-6">
-                    Start Your <span className="bg-gradient-to-r from-primary-400 to-blue-400 bg-clip-text text-transparent">Premium</span> Journey Today.
+                    Create Your <span className="bg-gradient-to-r from-primary-400 to-blue-400 bg-clip-text text-transparent">Account</span> — It Takes a Minute.
                 </h1>
                 <p className="text-lg text-slate-300 font-light leading-relaxed mb-10">
-                    Create an account to unlock exclusive access to the most coveted digital assets in the industry.
+                    Create an account to buy from one verified seller — every order protected by escrow, with your credentials delivered to your order vault.
                 </p>
 
                 <div className="space-y-6">
                     {[
-                        { title: "Global Marketplace", desc: "Access accounts from sellers worldwide." },
+                        { title: "One Verified Seller", desc: "Every product is sold and delivered by Account Store One itself — no third-party sellers." },
                         { title: "Buyer Protection", desc: "Every payment is held in escrow until you confirm delivery." },
                         { title: "Delivered to Your Vault", desc: "Your credentials appear on your order page as soon as delivery is ready." }
                     ].map((item, i) => (
@@ -165,11 +166,11 @@ export function SignupPage() {
         </div>
 
         <div className="relative z-10 flex items-center gap-4 text-slate-500 text-[10px] font-bold uppercase tracking-widest">
-            <span>Verified Platform</span>
+            <span>Verified Seller</span>
             <div className="w-1 h-1 bg-white/10 rounded-full"></div>
-            <span>Secure Cloud</span>
+            <span>Escrow Protected</span>
             <div className="w-1 h-1 bg-white/10 rounded-full"></div>
-            <span>2026 Edition</span>
+            <span>Support Every Day</span>
         </div>
       </div>
 
@@ -204,10 +205,11 @@ export function SignupPage() {
                 <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
                 <h3 className="text-lg font-bold text-slate-900 mb-2">Account created</h3>
                 <p className="text-sm text-slate-600 leading-relaxed mb-5">
-                  We sent a verification email to <span className="font-bold text-slate-900">{email}</span>.
-                  Open it to verify your address, then sign in.
+                  We sent a 6-digit verification code to <span className="font-bold text-slate-900">{email}</span>.
+                  Enter it below to verify your address — the code expires in 10 minutes.
                 </p>
-                <Link href="/login" className="inline-block py-2 text-primary-600 font-bold hover:text-primary-500 transition-colors underline underline-offset-4">Go to sign in</Link>
+                <VerifyEmailOtp email={email} autoSend />
+                <Link href="/login" className="inline-block mt-4 py-2 text-primary-600 font-bold hover:text-primary-500 transition-colors underline underline-offset-4">Go to sign in</Link>
               </div>
             ) : (
             <form onSubmit={handleSubmit} className="space-y-6">

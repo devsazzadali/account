@@ -22,20 +22,20 @@ export default function TermsPage() {
         {
           heading: "2. Products and availability",
           body: [
-            "Products are digital goods (accounts, subscriptions and items) delivered electronically. Listings show live stock: checkout rejects orders for products with insufficient stock, and stock is reserved when an order is placed and released if the order is canceled unpaid. Prices are shown in USD and include the service fee displayed at checkout before you confirm.",
+            "Products are digital goods (accounts, subscriptions and items) delivered electronically. Listings show live stock: checkout rejects orders for products with insufficient stock, and stock is reserved when an order is placed and released if the order is canceled unpaid. Prices are shown in USD; any service fee is displayed at checkout before you confirm.",
           ],
         },
         {
           heading: "3. Orders and payment",
           body: [
-            "An order is created in an unpaid state. Payment options are: (a) card via Stripe — you pay on Stripe's secure checkout page and the order is treated as paid when Stripe confirms the payment; (b) store wallet balance, which settles instantly. Wallet balances are funded by card top-ups and by refunds. An order with no confirmed payment is never marked as paid.",
+            "An order is created in an unpaid state and is paid from your store wallet balance. Wallet balances are funded by manual transfers — bank transfer, Wise or Payoneer — which you report on the wallet page and the store verifies before crediting your balance, and by refunds. We do not take card payments. An order with no confirmed payment is never marked as paid.",
             "Attempting to pay with a payment method that is not yours, or otherwise defrauding the payment process, may lead to cancellation of the order and suspension of the account.",
           ],
         },
         {
           heading: "4. Delivery",
           body: [
-            "Delivery is made into the Credential Vault on your order page. When delivery stock is available, assignment is automatic on payment confirmation; otherwise delivery is manual within a reasonable time. Delivery is deemed made when the credentials are visible in your vault.",
+            "Delivery is made into the Credential Vault on your order page. Delivery is manual: after your payment is verified, the store prepares and delivers your credentials within the delivery time shown on the product page. Delivery is deemed made when the credentials are visible in your vault.",
           ],
         },
         {

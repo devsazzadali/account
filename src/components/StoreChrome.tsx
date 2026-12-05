@@ -9,7 +9,8 @@ import { LiveSupportWidget } from "@/src/components/LiveSupportWidget";
 import { SearchProvider, useSearch } from "@/src/components/SearchContext";
 import type { StorefrontSettings } from "@/src/lib/store-types";
 import Link from "next/link";
-import { Home, ShoppingBag, Wallet, User as UserIcon } from "lucide-react";
+import { Home, ShoppingBag, Wallet, User as UserIcon, Search as SearchIcon, LogIn, LayoutGrid } from "lucide-react";
+import { auth, AUTH_CHANGED_EVENT } from "@/src/lib/auth-client";
 
 function LayoutContent({
   children,
@@ -20,7 +21,7 @@ function LayoutContent({
 }) {
   const { setSearchQuery } = useSearch();
   return (
-    <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#eafaf1_0%,#f3faf6_280px,#f7faf8_640px)] pb-20 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#eafaf1_0%,#f3faf6_280px,#f7faf8_640px)] pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-0">
       <AnnouncementBar announcement={cms.announcement} />
       <Header onSearch={setSearchQuery} brand={cms.brand} />
       <main className="flex-1">
@@ -49,6 +50,29 @@ export function StoreChrome({
 
 function MobileTabBar() {
   const pathname = usePathname();
+  const { setSearchOpen } = useSearch();
+  // Auth-aware tabs (owner-flagged defect, 2026-12-05): a signed-out
+  // guest has no orders, wallet or profile, so the bar must not offer
+  // them. Guests get Home / Shop / Search / Sign In; the account tabs
+  // appear only with a live session. Session state mirrors Header's
+  // pattern (getSession + AUTH_CHANGED_EVENT + route changes); until
+  // the first check resolves, the guest set is shown — never the
+  // account set.
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => {
+    let cancelled = false;
+    const check = () => {
+      auth.getSession().then(({ data: { session } }) => {
+        if (!cancelled) setSignedIn(!!session?.user);
+      }).catch(() => { if (!cancelled) setSignedIn(false); });
+    };
+    check();
+    window.addEventListener(AUTH_CHANGED_EVENT, check);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(AUTH_CHANGED_EVENT, check);
+    };
+  }, [pathname]);
   // The dashboard's tabs live at /dashboard?tab=… — the bare pathname
   // can't tell them apart, so read the query once per navigation and
   // derive ONE active tab for the whole bar.
@@ -66,27 +90,51 @@ function MobileTabBar() {
 
   const onOrders = pathname === "/dashboard" && search.includes("tab=orders");
   const onWallet = pathname === "/dashboard" && search.includes("tab=wallet");
-  const active: "home" | "orders" | "wallet" | "profile" | null =
+  const active: "home" | "shop" | "orders" | "wallet" | "profile" | "signin" | null =
     pathname === "/"
       ? "home"
-      : onOrders
-        ? "orders"
-        : onWallet
-          ? "wallet"
-          : pathname === "/dashboard"
-            ? "profile"
-            : null;
+      : pathname === "/product"
+        ? "shop"
+        : onOrders
+          ? "orders"
+          : onWallet
+            ? "wallet"
+            : pathname === "/dashboard"
+              ? "profile"
+              : pathname === "/login"
+                ? "signin"
+                : null;
 
   return (
     <div
       onClick={() => window.setTimeout(() => setSearch(window.location.search), 60)}
       className="md:hidden fixed bottom-4 left-4 right-4 ios-glass border border-white/60 ios-rounded px-3 py-2 flex justify-between items-center z-[100] pb-safe-area shadow-popover"
     >
-        <TabItem href="/" icon={<Home size={22} />} label="Home" isActive={active === "home"} />
-        <TabItem href="/dashboard?tab=orders" icon={<ShoppingBag size={22} />} label="Orders" isActive={active === "orders"} />
-        <TabItem href="/dashboard?tab=wallet" icon={<Wallet size={22} />} label="Wallet" isActive={active === "wallet"} />
-        <TabItem href="/dashboard" icon={<UserIcon size={22} />} label="Profile" isActive={active === "profile"} />
+      {signedIn ? (
+        <>
+          <TabItem href="/" icon={<Home size={22} />} label="Home" isActive={active === "home"} />
+          <TabItem href="/dashboard?tab=orders" icon={<ShoppingBag size={22} />} label="Orders" isActive={active === "orders"} />
+          <TabItem href="/dashboard?tab=wallet" icon={<Wallet size={22} />} label="Wallet" isActive={active === "wallet"} />
+          <TabItem href="/dashboard" icon={<UserIcon size={22} />} label="Profile" isActive={active === "profile"} />
+        </>
+      ) : (
+        <>
+          <TabItem href="/" icon={<Home size={22} />} label="Home" isActive={active === "home"} />
+          <TabItem href="/product" icon={<LayoutGrid size={22} />} label="Shop" isActive={active === "shop"} />
+          <TabButton icon={<SearchIcon size={22} />} label="Search" onClick={() => setSearchOpen(true)} />
+          <TabItem href="/login" icon={<LogIn size={22} />} label="Sign In" isActive={active === "signin"} />
+        </>
+      )}
     </div>
+  );
+}
+
+function TabButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className={`${tabBase} ${tabIdle}`} aria-label={label}>
+      {icon}
+      <span className="text-[10px] font-bold uppercase tracking-tight">{label}</span>
+    </button>
   );
 }
 

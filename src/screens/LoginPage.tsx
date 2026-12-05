@@ -12,6 +12,7 @@ import { lsGet, lsSet } from "@/src/lib/storage";
 import { BrandWordmark, BrandTile } from "@/src/components/BrandMark";
 import { useStoreBrand } from "@/src/lib/useStoreBrand";
 import { useHydrated, useRedirectIfAuthed, FormError, AuthNoscript } from "@/src/lib/auth-ui";
+import { VerifyEmailOtp } from "@/src/components/VerifyEmailOtp";
 
 
 export function LoginPage() {
@@ -21,6 +22,7 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [needsVerify, setNeedsVerify] = useState(false);
   const hydrated = useHydrated();
   const router = useRouter();
   // PA-2 / WS5-F7: already signed in → straight to the dashboard.
@@ -119,6 +121,10 @@ export function LoginPage() {
         setFormError(message);
         toast.error("Access Denied: " + message);
         setLoading(false);
+        // WS5: the auth gate refused this sign-in because the address
+        // is unverified — offer the code form right here instead of a
+        // dead end.
+        if (err?.code === "EMAIL_NOT_VERIFIED") setNeedsVerify(true);
     }
   };
 
@@ -155,8 +161,8 @@ export function LoginPage() {
 
                 <div className="space-y-4">
                     {[
-                        "Automatic delivery when stock is available",
-                        "24/7 support from your dashboard",
+                        "Delivered by the store into your order vault",
+                        "Support every day from your dashboard",
                         "Escrow buyer protection on every order"
                     ].map((text, i) => (
                         <div key={i} className="flex items-center gap-3 text-sm font-bold text-slate-700">
@@ -217,6 +223,11 @@ export function LoginPage() {
             <AuthNoscript />
             <form onSubmit={handleSubmit} className="space-y-6">
                 <FormError message={formError} />
+                {needsVerify ? (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4">
+                    <VerifyEmailOtp email={email} autoSend onVerified={() => setFormError("Email verified — sign in again to continue.")} />
+                  </div>
+                ) : null}
                 <div className="space-y-4">
                     <div>
                         <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 ml-1">Email</label>

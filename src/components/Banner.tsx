@@ -7,13 +7,15 @@ import { splitStoreName } from "./BrandMark";
 import { useSearch } from "./SearchContext";
 
 /** Trust chips under the hero search (reference design). Every claim is
- *  a real store property: instant delivery exists as a fulfilment type,
- *  escrow holds every order's payment until delivery is confirmed, and
- *  the support desk is the store's standing offer. */
+ *  a real store property (WS7 honesty pass, 2026-12-05): every product
+ *  in this store is delivered manually by the store itself, escrow
+ *  holds every order's payment until delivery is confirmed, and the
+ *  support desk answers every day — no "instant" or "24/7" claims the
+ *  store does not actually keep. */
 const TRUST_CHIPS = [
-  { icon: Zap, title: "Instant Delivery", sub: "On all instant-delivery items" },
+  { icon: Zap, title: "Personal Delivery", sub: "Sent by the store, usually within a few hours" },
   { icon: ShieldCheck, title: "Secure Escrow", sub: "Buyer protection & dispute support" },
-  { icon: Headphones, title: "24/7 Support", sub: "Help whenever you need it" },
+  { icon: Headphones, title: "Support Every Day", sub: "We reply within a few hours" },
 ];
 
 /** Storefront hero (Storefront CMS). All copy/imagery comes from the
@@ -118,7 +120,7 @@ export function Banner({
           ) : (
             <h1 className="text-4xl leading-[1.08] sm:text-5xl md:text-6xl font-display font-bold tracking-tight text-slate-900 max-w-3xl">
               Buy Digital Accounts,{" "}
-              <span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">Instantly &amp; Securely</span>
+              <span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">Safely &amp; Securely</span>
             </h1>
           )}
 

@@ -127,7 +127,7 @@ export function CheckoutPage() {
   // Admin-configurable service charge (Settings → Payments), served by
   // /api/payments/config; 0.50 is only the pre-load/default fallback —
   // the server recomputes from the setting when the order is created.
-  const serviceFee = Number(payConfig?.service_fee ?? 0.5);
+  const serviceFee = Number(payConfig?.service_fee ?? 0);
   // Variant + min-quantity rules (P2) mirror the server's pricing.
   const activeVariant = (product?.variants || []).find((v) => v.label === variantLabel) || null;
   const unitPrice = (product?.price || 0) + (activeVariant ? Number(activeVariant.priceDelta) || 0 : 0);
@@ -176,6 +176,8 @@ export function CheckoutPage() {
       credentials: "same-origin",
       headers: body ? { "Content-Type": "application/json", ...headers } : undefined,
       body: body ? JSON.stringify(body) : undefined,
+      // Bounded (WS3 R-10): the checkout POST must fail visibly, not spin forever.
+      signal: AbortSignal.timeout(15_000),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
@@ -210,7 +212,8 @@ export function CheckoutPage() {
       toast.error(`Please fill in the required service details: ${missingIntake.map((f) => f.label).join(", ")}`);
       return;
     }
-    if (!email.trim()) { toast.error("Please enter your delivery email"); return; }
+    // WS7-15: there is no delivery-email field any more — the order is
+    // tied to the signed-in account and credentials land in its vault.
     if (storeClosed) { toast.error("The store is temporarily closed and not accepting new orders"); return; }
     if (outOfStock) { toast.error("This product is out of stock"); return; }
     if (!isFree && paymentMethod === "wallet" && !walletSufficient) { toast.error("Insufficient wallet balance — add money from your dashboard Wallet tab (manual transfer), then come back to pay"); return; }
@@ -351,7 +354,7 @@ export function CheckoutPage() {
                         x{qty} Unit{qty > 1 ? "s" : ""}
                       </span>
                       <span className={`ml-2 inline-block text-[10px] font-black px-2.5 py-1 rounded-lg border ${product.stock > 0 ? "text-emerald-600 bg-emerald-50 border-emerald-100" : "text-red-500 bg-red-50 border-red-100"}`}>
-                        {product.stock > 0 ? `${product.stock} in stock` : "Out of stock"}
+                        {product.stock > 0 ? "In stock" : "Out of stock"}
                       </span>
                       {etaText && (
                         <p className="mt-2.5 flex items-center gap-1.5 text-xs font-bold text-slate-500">
@@ -545,17 +548,11 @@ export function CheckoutPage() {
               <div className="lg:col-span-7 space-y-6 min-w-0">
                 <div className="bg-white rounded-[1.75rem] sm:rounded-[2.5rem] border border-slate-900/[0.07] p-5 sm:p-8 shadow-card">
                   <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
-                    <Mail size={14} className="text-primary-600" /> Delivery Email
+                    <Mail size={14} className="text-primary-600" /> Delivery
                   </h3>
-                  <input
-                    type="email"
-                    placeholder="Enter your email for delivery" autoComplete="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    className="field w-full rounded-2xl px-6 py-4 text-sm font-medium"
-                  />
-                  <p className="text-[9px] text-slate-400 font-bold mt-3 uppercase tracking-widest flex items-center gap-2">
-                    <AlertCircle size={11} className="text-primary-600" /> Your credentials appear in the secure vault on your order page after your payment is confirmed.
+                  <p className="text-sm text-slate-600 font-medium leading-relaxed">
+                    Your credentials are delivered into the secure vault on your order page — never by email.
+                    {email ? <> This order belongs to your account <span className="font-bold text-slate-900">{email}</span>.</> : null}
                   </p>
                 </div>
 

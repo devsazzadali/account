@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Account Store One — Premium Marketplace";
+export const alt = "Account Store One — verified digital accounts and subscriptions";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -27,10 +27,10 @@ export default function OgImage() {
           Premium Digital Accounts,
         </div>
         <div style={{ fontSize: 74, fontWeight: 800, lineHeight: 1.1 }}>
-          Delivered Instantly.
+          Delivered by the Store.
         </div>
         <div style={{ fontSize: 29, color: "#B9C6E4", marginTop: 28 }}>
-          Streaming, Music, IPTV and Gaming Accounts — Escrow Protected
+          Streaming, Music, IPTV and Software Accounts — Escrow Protected
         </div>
         <div style={{ width: 120, height: 8, background: "#F4751F", marginTop: 42 }} />
       </div>

@@ -9,6 +9,7 @@ import { db } from "../lib/dbclient";
 import { auth, AUTH_CHANGED_EVENT } from "../lib/auth-client";
 import { AnimatePresence, motion } from "framer-motion";
 import { GlobalSearch } from "./GlobalSearch";
+import { useSearch } from "./SearchContext";
 import { NotificationCenter } from "./NotificationCenter";
 import { useRealtimeNotifications } from "../lib/useRealtimeNotifications";
 import { lsGet, lsSet, lsRemove } from "@/src/lib/storage";
@@ -22,7 +23,9 @@ export function Header({
   onSearch?: (query: string) => void;
   brand?: { name: string; logoUrl: string | null };
 }) {
-  const [searchOpen, setSearchOpen] = useState(false);
+  // Search overlay open state is shared via SearchContext so the
+  // mobile tab bar's Search tab opens this same overlay.
+  const { searchOpen, setSearchOpen } = useSearch();
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
   const [searchValue, setSearchValue] = useState("");
@@ -32,6 +35,12 @@ export function Header({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [verifyState, setVerifyState] = useState<"idle" | "sending" | "sent">("idle");
+  // WS7-17: the search shortcut hint names the keys this device
+  // actually has (⌘ on Apple, Ctrl elsewhere).
+  const [shortcutLabel, setShortcutLabel] = useState("⌘ K");
+  useEffect(() => {
+    setShortcutLabel(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘ K" : "Ctrl K");
+  }, []);
   const router = useRouter();
   const pathname = usePathname();
   // PWA install affordance (ধাপ ৫ঙ) — rendered inside the header menus
@@ -283,7 +292,7 @@ export function Header({
             route — categories live on the home page — so no link is
             faked for it. */}
         <nav className="hidden xl:flex items-center gap-1 shrink-0 ml-2" aria-label="Store">
-          <Link href="/" className="px-3 py-2 text-sm font-semibold text-slate-900 border-b-2 border-primary-600">Marketplace</Link>
+          <Link href="/" className="px-3 py-2 text-sm font-semibold text-slate-900 border-b-2 border-primary-600">Store</Link>
           <Link href={user ? "/dashboard" : "/login"} className="px-3 py-2 text-sm font-semibold text-slate-500 hover:text-slate-900 border-b-2 border-transparent transition-colors">My Account</Link>
           <Link href="/faq" className="px-3 py-2 text-sm font-semibold text-slate-500 hover:text-slate-900 border-b-2 border-transparent transition-colors">Help</Link>
         </nav>
@@ -300,8 +309,8 @@ export function Header({
           className="hidden lg:flex flex-1 min-w-0 max-w-xl mx-4 items-center gap-3 bg-white/70 border border-slate-900/[0.08] shadow-[inset_0_1px_3px_rgba(15,23,42,0.05)] rounded-full pl-5 pr-4 py-2.5 text-sm text-slate-400 hover:bg-white hover:border-primary-300 hover:shadow-card hover:text-slate-500 transition-all duration-300 group"
         >
           <Search className="w-4 h-4 text-slate-400 group-hover:text-primary-600 transition-colors" />
-          <span className="flex-1 text-left text-sm font-medium truncate">Search accounts, games, subscriptions...</span>
-          <span className="text-[9px] font-black text-slate-300 border border-slate-200 rounded-lg px-2 py-1 bg-white">⌘ K</span>
+          <span className="flex-1 text-left text-sm font-medium truncate">Search accounts, subscriptions...</span>
+          <span className="text-[9px] font-black text-slate-300 border border-slate-200 rounded-lg px-2 py-1 bg-white">{shortcutLabel}</span>
         </button>
 
         {/* Right Actions */}
@@ -383,7 +392,7 @@ export function Header({
                                 {profile?.is_premium && <Crown size={14} className="text-amber-500 fill-amber-500" />}
                             </div>
                             <div className="text-[10px] text-primary-600 font-bold tracking-wider uppercase flex items-center justify-end gap-1">
-                                {profile?.role === "admin" ? "Systems Admin" : profile?.is_premium ? "Premium Member" : "Standard Tier"}
+                                {profile?.role === "admin" ? "Admin" : profile?.role === "moderator" ? "Manager" : profile?.is_premium ? "Premium Member" : "Buyer"}
                             </div>
                         </div>
                         <div className={`w-10 h-10 rounded-xl ${profile?.is_premium ? 'bg-amber-500' : 'bg-primary-600'} flex items-center justify-center text-white font-black shadow-lg border-2 border-white ring-2 ring-transparent group-hover:ring-primary-500/30 transition-all`}>
@@ -413,11 +422,19 @@ export function Header({
 
                         <div className="p-2 space-y-1 bg-white">
                             {profile?.role === "admin" || profile?.role === "moderator" ? (
+                                profile?.role === "admin" ? (
                                 <>
-                                    <DropdownItem href="/admin" onNavigate={() => setMenuOpen(false)} icon={<Store size={18} className="text-primary-600" />} label="Store Console" />
-                                    <DropdownItem href="/admin/orders" onNavigate={() => setMenuOpen(false)} icon={<ShoppingBag size={18} className="text-amber-500" />} label="Order Registry" />
-                                    <DropdownItem href="/admin/settings" onNavigate={() => setMenuOpen(false)} icon={<Settings size={18} className="text-slate-500" />} label="System Config" />
+                                    <DropdownItem href="/admin" onNavigate={() => setMenuOpen(false)} icon={<Store size={18} className="text-primary-600" />} label="Dashboard" />
+                                    <DropdownItem href="/admin/orders" onNavigate={() => setMenuOpen(false)} icon={<ShoppingBag size={18} className="text-amber-500" />} label="Orders" />
+                                    <DropdownItem href="/admin/settings" onNavigate={() => setMenuOpen(false)} icon={<Settings size={18} className="text-slate-500" />} label="Settings" />
                                 </>
+                                ) : (
+                                <>
+                                    {/* WS7-14: managers see only the surface
+                                        their role can actually open. */}
+                                    <DropdownItem href="/admin/orders" onNavigate={() => setMenuOpen(false)} icon={<ShoppingBag size={18} className="text-amber-500" />} label="Orders" />
+                                </>
+                                )
                             ) : (
                                 <>
                                     <DropdownItem href="/dashboard?tab=dashboard" onNavigate={() => setMenuOpen(false)} icon={<LayoutDashboard size={18} />} label="Dashboard" />
@@ -461,7 +478,7 @@ export function Header({
                </Link>
                <Link href="/signup" className="btn-primary px-4 sm:px-6 py-3 min-h-[44px] rounded-xl text-[12px] font-black uppercase tracking-widest hidden min-[420px]:flex items-center gap-2 active:scale-95">
                  <User className="w-4 h-4" />
-                 <span className="hidden sm:inline">Initialize Account</span>
+                 <span className="hidden sm:inline">Create Account</span>
                  <span className="sm:hidden">Sign Up</span>
                </Link>
             </div>

@@ -3,9 +3,12 @@
 // AccountStoreOne — footer. Every link points at a page that exists
 // (the previous footer linked a dozen labels to "#").
 
+import React from "react";
 import Link from "next/link";
-import { ArrowUp, Zap, ShieldCheck } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { ArrowUp, Clock, ShieldCheck } from "lucide-react";
 import { BrandTile, BrandWordmark, DEFAULT_STORE_NAME } from "./BrandMark";
+import { auth, AUTH_CHANGED_EVENT } from "@/src/lib/auth-client";
 
 export function Footer({
   brand,
@@ -15,6 +18,30 @@ export function Footer({
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  // WS7-13: the footer speaks to the viewer's actual state — guests are
+  // offered Create Account / Sign In, signed-in buyers get their account
+  // links, and Reset Password lives only on the login page. Same
+  // session pattern as the mobile tab bar (guest set until resolved).
+  const pathname = usePathname();
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const s = await auth.getSession();
+        if (!cancelled) setSignedIn(!!s.data?.session?.user);
+      } catch {
+        if (!cancelled) setSignedIn(false);
+      }
+    };
+    load();
+    window.addEventListener(AUTH_CHANGED_EVENT, load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(AUTH_CHANGED_EVENT, load);
+    };
+  }, [pathname]);
 
   return (
     <footer className="bg-[linear-gradient(180deg,#ffffff_0%,#eef7f1_100%)] text-slate-900 pt-12 md:pt-20 pb-10 relative overflow-hidden border-t border-slate-900/[0.07]">
@@ -41,8 +68,8 @@ export function Footer({
 
           <div className="flex flex-wrap gap-2.5">
             <div className="bg-white border border-primary-100 rounded-full px-4 py-2 flex items-center gap-2.5 text-xs text-slate-600 shadow-card">
-              <Zap className="w-4 h-4 text-primary-600" />
-              <span className="font-medium">Instant delivery on instant items</span>
+              <Clock className="w-4 h-4 text-primary-600" />
+              <span className="font-medium">Personal delivery by the store on every order</span>
             </div>
             <div className="bg-white border border-primary-100 rounded-full px-4 py-2 flex items-center gap-2.5 text-xs text-slate-600 shadow-card">
               <ShieldCheck className="w-4 h-4 text-primary-600" />
@@ -61,8 +88,15 @@ export function Footer({
               <li><Link href="/about" className="inline-block py-2.5 hover:text-primary-600 transition-colors">About Us</Link></li>
               <li><Link href="/pricing" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Pricing</Link></li>
               <li><Link href="/" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Browse Products</Link></li>
-              <li><Link href="/signup" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Create Account</Link></li>
-              <li><Link href="/dashboard" className="inline-block py-2.5 hover:text-primary-600 transition-colors">My Dashboard</Link></li>
+              {signedIn ? (
+                <>
+                  <li><Link href="/dashboard" className="inline-block py-2.5 hover:text-primary-600 transition-colors">My Dashboard</Link></li>
+                  <li><Link href="/dashboard?tab=orders" className="inline-block py-2.5 hover:text-primary-600 transition-colors">My Orders</Link></li>
+                  <li><Link href="/dashboard?tab=wallet" className="inline-block py-2.5 hover:text-primary-600 transition-colors">My Wallet</Link></li>
+                </>
+              ) : (
+                <li><Link href="/signup" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Create Account</Link></li>
+              )}
             </ul>
           </div>
           <div>
@@ -73,8 +107,9 @@ export function Footer({
             <ul className="space-y-4 text-slate-500 text-sm">
               <li><Link href="/faq" className="inline-block py-2.5 hover:text-primary-600 transition-colors">FAQ</Link></li>
               <li><Link href="/buyer-protection" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Buyer Protection</Link></li>
-              <li><Link href="/forgot-password" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Reset Password</Link></li>
-              <li><Link href="/login" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Sign In</Link></li>
+              {!signedIn && (
+                <li><Link href="/login" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Sign In</Link></li>
+              )}
             </ul>
           </div>
           <div>
@@ -118,7 +153,7 @@ export function Footer({
       <button
         onClick={scrollToTop}
         aria-label="Back to top"
-        className="fixed bottom-40 right-3 sm:right-5 md:bottom-[5.75rem] md:right-5 w-11 h-11 sm:w-14 sm:h-14 bg-gradient-to-br from-primary-500 to-primary-700 text-white rounded-2xl shadow-cta hover:shadow-glow hover:scale-110 active:scale-95 transition-all duration-300 z-50 flex items-center justify-center group"
+        className="fixed bottom-40 right-3 sm:right-5 md:bottom-[5.75rem] md:right-5 w-11 h-11 sm:w-14 sm:h-14 bg-gradient-to-br from-primary-500 to-primary-700 text-white rounded-2xl shadow-cta hover:shadow-glow hover:scale-110 active:scale-95 transition-all duration-300 z-50 hidden md:flex items-center justify-center group"
       >
         <ArrowUp className="w-6 h-6 group-hover:-translate-y-1 transition-transform" />
       </button>
