@@ -9,6 +9,10 @@
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { syncDerivedStock } from "@/src/lib/order-service";
+import { serverError } from "@/src/lib/api-error";
+
+// Long-running export/report route — explicit budget (WS3 R-13).
+export const maxDuration = 60;
 
 /** Minimal RFC-4180-ish CSV parser (quotes, commas, CRLF). */
 function parseCsv(text: string): Record<string, string>[] {
@@ -41,7 +45,10 @@ function parseCsv(text: string): Record<string, string>[] {
 }
 
 function csvCell(v: unknown): string {
-  const s = v === null || v === undefined ? "" : String(v);
+  let s = v === null || v === undefined ? "" : String(v);
+  // Formula injection (WS1 finding): see finance-export — neutralise
+  // leading formula characters with an apostrophe.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -51,6 +58,16 @@ export async function GET(req: Request) {
   const type = new URL(req.url).searchParams.get("type") || "products";
   if (type === "inventory") {
     const items = await prisma.inventory.findMany({ orderBy: { createdAt: "desc" }, take: 10000 });
+    // Audit trail (WS1 finding): this export carries every credential
+    // unit in plaintext — it must never leave the store untraced.
+    await prisma.auditLog.create({
+      data: {
+        actorId: gate.user.id,
+        action: "export_inventory_csv",
+        targetTable: "inventory",
+        newData: { rows: items.length, includes_credentials: true },
+      },
+    }).catch((e) => console.error("[products-csv] audit write failed:", e));
     const header = ["id", "product_id", "account_login", "account_password", "two_factor_secret", "recovery_email", "additional_info", "status"];
     const lines = [header.join(",")];
     for (const i of items) {
@@ -61,6 +78,14 @@ export async function GET(req: Request) {
     });
   }
   const products = await prisma.product.findMany({ orderBy: { createdAt: "desc" }, take: 10000 });
+  await prisma.auditLog.create({
+    data: {
+      actorId: gate.user.id,
+      action: "export_products_csv",
+      targetTable: "products",
+      newData: { rows: products.length },
+    },
+  }).catch((e) => console.error("[products-csv] audit write failed:", e));
   // Offer depth (video-gap #5): fulfilment_type / warranty_days / specs /
   // variants ride along (specs + variants JSON-encoded) so an
   // export → import round-trip loses nothing.
@@ -80,7 +105,7 @@ export async function GET(req: Request) {
 
 interface RowError { row: number; message: string }
 
-export async function POST(req: Request) {
+async function POST_impl(req: Request) {
   const gate = await requireAdminStrict(req) // Manager scope: product import/export is a full-admin surface (managers are order-scoped);
   if (isResponse(gate)) return gate;
   const body = await req.json().catch(() => ({}));
@@ -88,6 +113,9 @@ export async function POST(req: Request) {
   const dryRun = body.dry_run !== false;
   const rows = parseCsv(String(body.csv || ""));
   if (rows.length === 0) return Response.json({ error: "No data rows found in the CSV" }, { status: 422 });
+  // Bound the import (WS1 finding): an unbounded body would run an
+  // unbounded per-row write loop inside one invocation.
+  if (rows.length > 10000) return Response.json({ error: "Too many rows — split the file (max 10,000 rows per import)" }, { status: 422 });
 
   const errors: RowError[] = [];
   let created = 0;
@@ -184,6 +212,10 @@ export async function POST(req: Request) {
         productId = p.id;
       }
       if (!productId) { errors.push({ row: rowNo, message: "product_id (or product_title) is required" }); continue; }
+      // Validate the product exists (WS1 finding): a bad product_id was
+      // an unhandled FK 500 for the whole import; now it is a row error.
+      const prod = await prisma.product.findUnique({ where: { id: productId }, select: { id: true } });
+      if (!prod) { errors.push({ row: rowNo, message: `product_id not found: ${productId}` }); continue; }
       if (dryRun) { created++; touchedProducts.add(productId); continue; }
       await prisma.inventory.create({
         data: {
@@ -208,4 +240,8 @@ export async function POST(req: Request) {
   }
 
   return Response.json({ ok: true, dry_run: dryRun, type, created, updated, errors, total_rows: rows.length });
+}
+
+export async function POST(req: Request) {
+  try { return await POST_impl(req); } catch (err) { return serverError("admin/products-csv:import", err); }
 }

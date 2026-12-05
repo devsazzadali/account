@@ -20,7 +20,7 @@ export interface AuthSessionShape {
 
 type AuthResult = {
   data: { user: AuthUserShape | null; session: AuthSessionShape | null };
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
   /** Sign-up created the account but Neon Auth requires email
    *  verification before it issues a session — the caller must show
    *  "check your email, then sign in", NOT a signed-in success. */
@@ -171,7 +171,7 @@ export const auth = {
       password: input.password,
       rememberMe: input.rememberMe ?? true,
     });
-    if (!res.ok) return { data: { user: null, session: null }, error: { message: errMessage(json, "Invalid email or password") } };
+    if (!res.ok) return { data: { user: null, session: null }, error: { message: errMessage(json, "Invalid email or password"), code: typeof json?.code === "string" ? json.code : undefined } };
     cacheAt = 0;
     const user = toUserShape(json.user);
     cachedSession = user ? { user, access_token: json.token || "" } : null;
@@ -275,6 +275,18 @@ export const auth = {
     const callbackURL = `${window.location.origin}/dashboard`;
     const { json, res } = await post("send-verification-email", { email, callbackURL });
     if (!res.ok) return { error: { message: errMessage(json, "Could not send the verification email") } };
+    return { error: null };
+  },
+
+  /** Verify an email address with the 6-digit code Neon Auth emailed
+   *  (WS5, 2026-12-05). The project's verification flow is code-based —
+   *  the email carries a code, not a link — and this endpoint is how
+   *  the code is redeemed: POST /email-otp/verify-email. A wrong code
+   *  comes back as a real server error (INVALID_OTP) and is surfaced
+   *  verbatim; nothing is faked client-side. */
+  async verifyEmailOtp(email: string, otp: string): Promise<{ error: { message: string } | null }> {
+    const { json, res } = await post("email-otp/verify-email", { email, otp });
+    if (!res.ok) return { error: { message: errMessage(json, "That code did not work — check it and try again") } };
     return { error: null };
   },
 

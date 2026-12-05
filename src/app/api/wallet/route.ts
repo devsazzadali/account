@@ -14,6 +14,7 @@ import { getSessionContext, unauthorized, forbidden, isUserBlocked } from "@/src
 import { prisma } from "@/src/lib/db";
 import { serializeRow, serializeRows } from "@/src/lib/serialize";
 import { createTopupClaim, PaymentClaimError } from "@/src/lib/manual-payments";
+import { serverError } from "@/src/lib/api-error";
 
 export async function GET(req: Request) {
   const ctx = await getSessionContext(req);
@@ -50,6 +51,14 @@ export async function POST(req: Request) {
   if (await isUserBlocked(ctx.user.id)) {
     return forbidden("This account is suspended — top-up claims are unavailable.");
   }
+  // Defence in depth (WS5): money claims require a verified email,
+  // same rule as orders — see /api/orders.
+  if (ctx.profile.role === "user" && !ctx.user.emailVerified) {
+    return Response.json(
+      { error: "Please verify your email address before submitting a payment claim. Enter the 6-digit code we sent to your inbox from the sign-in screen." },
+      { status: 403 },
+    );
+  }
   const body = await req.json().catch(() => ({}));
   try {
     const claim = await createTopupClaim(ctx.user.id, {
@@ -71,9 +80,6 @@ export async function POST(req: Request) {
     if (err instanceof PaymentClaimError) {
       return Response.json({ error: err.message }, { status: err.status });
     }
-    return Response.json(
-      { error: err instanceof Error ? err.message : "Could not submit the claim" },
-      { status: 500 },
-    );
+    return serverError("wallet:claim", err);
   }
 }

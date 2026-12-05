@@ -13,10 +13,11 @@
 
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
+import { serverError } from "@/src/lib/api-error";
 
 const AUTH_BASE = process.env.NEON_AUTH_BASE_URL;
 
-export async function POST(req: Request) {
+async function POST_impl(req: Request) {
   const gate = await requireAdminStrict(req);
   if (isResponse(gate)) return gate;
 
@@ -48,7 +49,15 @@ export async function POST(req: Request) {
     SELECT id FROM neon_auth."user" WHERE lower(email) = ${email} LIMIT 1
   `.catch(() => [] as { id: string }[]);
   if (found.length > 0) {
-    authUserId = found[0].id;
+    // WS1 finding: an auth account already exists for this email but
+    // has no app profile. Silently adopting it would grant manager
+    // access to whoever owns that account, logging in with their OLD
+    // password — the password supplied here would be discarded without
+    // any signal. Refuse explicitly instead.
+    return Response.json(
+      { error: "An account with this email already exists. If this person should become a manager, create their profile from the Customers screen instead — a new password cannot be set for an existing account here." },
+      { status: 409 },
+    );
   } else {
     if (!AUTH_BASE) return Response.json({ error: "Auth is not configured" }, { status: 500 });
     // The auth service requires an Origin header on sign-up (same
@@ -58,6 +67,7 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: new URL(req.url).origin },
       body: JSON.stringify({ email, password, name }),
+      signal: AbortSignal.timeout(10_000), // bounded (WS3 R-10)
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json?.user?.id) {
@@ -103,4 +113,8 @@ export async function POST(req: Request) {
     },
     { status: 201 },
   );
+}
+
+export async function POST(req: Request) {
+  try { return await POST_impl(req); } catch (err) { return serverError("admin/users:create", err); }
 }

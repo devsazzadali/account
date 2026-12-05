@@ -18,6 +18,11 @@ import {
   money,
 } from "@/src/lib/reports";
 import { renderBrandedPdf, fetchLogo, type PdfTable } from "@/src/lib/report-pdf";
+import { serverError } from "@/src/lib/api-error";
+import { prisma } from "@/src/lib/db";
+
+// Long-running export/report route — explicit budget (WS3 R-13).
+export const maxDuration = 60;
 
 const KINDS = ["finance", "orders", "inventory", "wallet"] as const;
 type Kind = (typeof KINDS)[number];
@@ -29,7 +34,7 @@ const TITLES: Record<Kind, string> = {
   wallet: "Wallet Ledger",
 };
 
-export async function GET(req: Request) {
+async function GET_impl(req: Request) {
   const gate = await requireAdminStrict(req);
   if (isResponse(gate)) return gate;
 
@@ -40,6 +45,15 @@ export async function GET(req: Request) {
   if (format !== "csv" && format !== "pdf") return Response.json({ error: "format must be csv or pdf" }, { status: 400 });
 
   const period = parsePeriod(sp);
+  // Audit trail (WS1 finding): record every report export.
+  await prisma.auditLog.create({
+    data: {
+      actorId: gate.user.id,
+      action: "export_report",
+      targetTable: "reports",
+      newData: { kind, format, from: period.fromDay, to: period.toDay },
+    },
+  }).catch((e) => console.error("[reports] audit write failed:", e));
   const brand = (await getStorefrontSettings()).brand;
   const slug = kind === "inventory" ? "current" : `${period.fromDay}_${period.toDay}`;
   const filename = `aso-${kind}-${slug}.${format}`;
@@ -246,4 +260,8 @@ export async function GET(req: Request) {
       "Content-Disposition": `attachment; filename="${filename}"`,
     },
   });
+}
+
+export async function GET(req: Request) {
+  try { return await GET_impl(req); } catch (err) { return serverError("admin/reports", err); }
 }

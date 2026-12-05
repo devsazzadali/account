@@ -8,12 +8,13 @@
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { serializeRow, serializeRows } from "@/src/lib/serialize";
+import { serverError } from "@/src/lib/api-error";
 
 function normCode(v: unknown): string {
   return String(v || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
 }
 
-export async function GET(req: Request) {
+async function GET_impl(req: Request) {
   // Manager scope: coupons are a full-admin surface — managers are order-scoped only.
   const gate = await requireAdminStrict(req);
   if (isResponse(gate)) return gate;
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
   return Response.json({ coupons: serializeRows(rows as unknown as Record<string, unknown>[]) });
 }
 
-export async function POST(req: Request) {
+async function POST_impl(req: Request) {
   const gate = await requireAdminStrict(req);
   if (isResponse(gate)) return gate;
   const body = await req.json().catch(() => ({}));
@@ -60,7 +61,7 @@ const EDITABLE: Record<string, string> = {
   is_active: "isActive",
 };
 
-export async function PATCH(req: Request) {
+async function PATCH_impl(req: Request) {
   const gate = await requireAdminStrict(req);
   if (isResponse(gate)) return gate;
   const body = await req.json().catch(() => ({}));
@@ -71,17 +72,36 @@ export async function PATCH(req: Request) {
     if (body[snake] !== undefined) data[camel] = body[snake];
     if (body[camel] !== undefined) data[camel] = body[camel];
   }
-  if (body.value !== undefined) data.value = Number(body.value);
+  if (body.value !== undefined) {
+    const v = Number(body.value);
+    if (!Number.isFinite(v) || v <= 0) return Response.json({ error: "Discount value must be greater than zero" }, { status: 422 });
+    const effectiveType = typeof data.type === "string" ? data.type : undefined;
+    if (effectiveType === "percent" && v > 100) return Response.json({ error: "Percent discount cannot exceed 100" }, { status: 422 });
+    data.value = v;
+  }
   if (body.product_id !== undefined || body.productId !== undefined) data.productId = String(body.product_id ?? body.productId) || null;
-  if (body.min_spend !== undefined) data.minSpend = body.min_spend === null || body.min_spend === "" ? null : Number(body.min_spend);
-  if (body.max_uses !== undefined) data.maxUses = body.max_uses === null || body.max_uses === "" ? null : Math.max(1, Math.floor(Number(body.max_uses)));
-  if (body.per_user_limit !== undefined) data.perUserLimit = Math.max(1, Math.floor(Number(body.per_user_limit)));
+  // WS6: every numeric field is checked finite before it can reach
+  // Prisma — a NaN here used to surface as a database 500.
+  if (body.min_spend !== undefined) {
+    if (body.min_spend === null || body.min_spend === "") data.minSpend = null;
+    else if (!Number.isFinite(Number(body.min_spend)) || Number(body.min_spend) < 0) return Response.json({ error: "Minimum spend must be a number of 0 or more" }, { status: 422 });
+    else data.minSpend = Number(body.min_spend);
+  }
+  if (body.max_uses !== undefined) {
+    if (body.max_uses === null || body.max_uses === "") data.maxUses = null;
+    else if (!Number.isFinite(Number(body.max_uses))) return Response.json({ error: "Max uses must be a number" }, { status: 422 });
+    else data.maxUses = Math.max(1, Math.floor(Number(body.max_uses)));
+  }
+  if (body.per_user_limit !== undefined) {
+    if (!Number.isFinite(Number(body.per_user_limit))) return Response.json({ error: "Per-user limit must be a number" }, { status: 422 });
+    data.perUserLimit = Math.max(1, Math.floor(Number(body.per_user_limit)));
+  }
   if (body.expires_at !== undefined) data.expiresAt = body.expires_at ? new Date(body.expires_at) : null;
   const row = await prisma.coupon.update({ where: { id }, data });
   return Response.json({ coupon: serializeRow(row as unknown as Record<string, unknown>) });
 }
 
-export async function DELETE(req: Request) {
+async function DELETE_impl(req: Request) {
   // Coupon deletion is full-admin only (manager scope: coupons are
   // entirely outside the order-management surface).
   const gate = await requireAdminStrict(req);
@@ -90,4 +110,17 @@ export async function DELETE(req: Request) {
   if (!id) return Response.json({ error: "id required" }, { status: 422 });
   await prisma.coupon.delete({ where: { id } });
   return Response.json({ ok: true });
+}
+
+export async function GET(req: Request) {
+  try { return await GET_impl(req); } catch (err) { return serverError("coupons:list", err); }
+}
+export async function POST(req: Request) {
+  try { return await POST_impl(req); } catch (err) { return serverError("coupons:create", err); }
+}
+export async function PATCH(req: Request) {
+  try { return await PATCH_impl(req); } catch (err) { return serverError("coupons:update", err); }
+}
+export async function DELETE(req: Request) {
+  try { return await DELETE_impl(req); } catch (err) { return serverError("coupons:delete", err); }
 }

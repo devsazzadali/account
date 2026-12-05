@@ -51,6 +51,10 @@ export interface StoreReview {
   rating: number;
   comment: string | null;
   createdAt: string; // ISO string
+  /** WS7-1: true for testimonials imported from the seller's Z2U shop
+   *  (no order on this store) — rendered labelled, never as this
+   *  store's "Verified Buyer" reviews, and excluded from aggregates. */
+  imported?: boolean;
 }
 
 export interface HomeData {

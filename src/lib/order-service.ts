@@ -16,6 +16,7 @@
 // All money movements are Prisma transactions. Wallet movements always write
 // a wallet_transactions ledger row in the same transaction.
 
+import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma, withTx } from "./db";
 import {
@@ -730,10 +731,16 @@ export async function reviewPaymentRequest(prId: string, approve: boolean, admin
     if (!pr) throw new ServiceError("Payment request not found", 404);
     if (pr.status !== "pending") throw new ServiceError("This payment was already reviewed", 409);
 
-    const updated = await tx.paymentRequest.update({
-      where: { id: prId },
+    // Compare-and-set (WS1 finding): the status flip is conditional on
+    // the row still being pending, so two concurrent reviews cannot
+    // both act — the loser gets a 409 and no money moves twice. Same
+    // pattern as reviewTopupClaim in manual-payments.ts.
+    const cas = await tx.paymentRequest.updateMany({
+      where: { id: prId, status: "pending" },
       data: { status: approve ? "approved" : "rejected", adminNote: adminNote || null, reviewedAt: new Date() },
     });
+    if (cas.count !== 1) throw new ServiceError("This payment was already reviewed", 409);
+    const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id: prId } });
 
     if (pr.purpose === "order" && pr.orderId) {
       if (approve) {
@@ -842,6 +849,16 @@ export async function deliverManually(orderId: string, creds: { username: string
     if (!order) throw new ServiceError("Order not found", 404);
     if (order.paymentStatus !== "paid") throw new ServiceError("Order is not paid yet — verify payment before delivering", 409);
     if (!creds.username.trim() || !creds.password.trim()) throw new ServiceError("Username and password are required", 422);
+    // Length caps (WS6): delivery credentials are stored + emailed —
+    // unbounded free text has no place in them.
+    if (creds.username.length > 200 || creds.password.length > 500) {
+      throw new ServiceError("Credential username or password is too long", 422);
+    }
+    if ((creds.notes?.length ?? 0) > 4000) throw new ServiceError("Delivery notes are too long (max 4,000 characters)", 422);
+    if ((creds.twoFactorSecret?.length ?? 0) > 500) throw new ServiceError("Two-factor secret is too long", 422);
+    if (creds.recoveryEmail && (creds.recoveryEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(creds.recoveryEmail.trim()))) {
+      throw new ServiceError("Recovery email does not look like a valid email address", 422);
+    }
     const productType = order.productId
       ? (await tx.product.findUnique({ where: { id: order.productId }, select: { fulfilmentType: true } }))?.fulfilmentType
       : null;
@@ -983,6 +1000,9 @@ function normaliseDeliveryUnit(raw: unknown, position: number): DeliveryUnit {
   for (const key of DELIVERY_UNIT_KEYS) {
     const v = input[key];
     const value = v === null || v === undefined ? "" : String(v).trim();
+    if (value.length > 1000) {
+      throw new ServiceError(`Account ${position}: a field is too long (max 1,000 characters)`, 422);
+    }
     if (value) unit[key] = value;
   }
   const missing = DELIVERY_UNIT_REQUIRED.filter((k) => !unit[k]);
@@ -1215,6 +1235,7 @@ export async function resendDelivery(orderId: string) {
 export async function addOrderProgress(orderId: string, note: string) {
   const text = (note || "").trim();
   if (!text) throw new ServiceError("A progress note is required", 422);
+  if (text.length > 2000) throw new ServiceError("Progress note is too long (max 2,000 characters)", 422);
   return withTx(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new ServiceError("Order not found", 404);
@@ -1237,6 +1258,10 @@ export async function addDeliveryProof(
   const fileUrl = (input.fileUrl || "").trim() || null;
   const note = (input.note || "").trim() || null;
   if (!fileUrl && !note) throw new ServiceError("Attach a proof file or write a proof note", 422);
+  if (note && note.length > 2000) throw new ServiceError("Proof note is too long (max 2,000 characters)", 422);
+  if (fileUrl && (fileUrl.length > 500 || !/^(\/api\/uploads\/|https?:\/\/)/.test(fileUrl))) {
+    throw new ServiceError("Proof file must be an uploaded file or an http(s) URL", 422);
+  }
   const kind = input.kind === "progress" ? "progress" : "completion";
   return withTx(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
@@ -1461,6 +1486,7 @@ export async function adminRefundOrder(orderId: string) {
 
 export async function openDispute(orderId: string, userId: string, reason: string) {
   if (!reason.trim()) throw new ServiceError("Please describe the problem", 422);
+  if (reason.length > 2000) throw new ServiceError("Please keep the description under 2,000 characters", 422);
   return withTx(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new ServiceError("Order not found", 404);
@@ -1593,20 +1619,54 @@ export async function markStripePaid(sessionId: string) {
  *  Idempotent on the Stripe session id: Stripe may deliver the same
  *  event more than once, and the ledger row keyed by referenceId =
  *  session id is the guard — a repeat delivery credits nothing. */
+/**
+ * wallet_transactions.reference_id is a UUID column, but a Stripe
+ * session id ("cs_live_…") is not a UUID — writing it raw made Prisma
+ * reject the insert, so the idempotency guard below could never work
+ * (found in the WS1 hardening review, 2026-12-05). The reference stored
+ * is a deterministic UUID derived from the session id: the same
+ * session always maps to the same reference, so the guard and the
+ * partial unique index (migration 20261205_topup_reference_unique)
+ * both bite. The raw session id stays traceable in trx_id.
+ */
+function stripeSessionRef(sessionId: string): string {
+  const h = crypto.createHash("sha256").update(`stripe-topup:${sessionId}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 export async function creditStripeTopup(userId: string, amountUsd: number, sessionId: string) {
   const amount = dec(amountUsd);
   if (amount.lte(0)) throw new ServiceError("Invalid top-up amount", 422);
+  const referenceId = stripeSessionRef(sessionId);
+  try {
+    return await creditStripeTopupTx(userId, amount, sessionId, referenceId);
+  } catch (err) {
+    // Unique-index backstop: a concurrent duplicate delivery lost the
+    // race at insert time — the credit already landed exactly once,
+    // so return its row instead of erroring the webhook.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const existing = await prisma.walletTransaction.findFirst({
+        where: { referenceId, type: "topup" },
+      });
+      if (existing) return existing;
+    }
+    throw err;
+  }
+}
+
+async function creditStripeTopupTx(userId: string, amount: Prisma.Decimal, sessionId: string, referenceId: string) {
   return withTx(async (tx) => {
     const existing = await tx.walletTransaction.findFirst({
-      where: { referenceId: sessionId, type: "topup" },
+      where: { referenceId, type: "topup" },
     });
     if (existing) return existing;
     await creditWallet(tx, userId, amount, "topup", {
       method: "card",
       note: "Wallet top-up by card",
-      referenceId: sessionId,
+      trxId: sessionId,
+      referenceId,
     });
     await notify(tx, userId, "Wallet topped up", `$${amount.toFixed(2)} was added to your wallet.`, "payment");
-    return tx.walletTransaction.findFirst({ where: { referenceId: sessionId, type: "topup" } });
+    return tx.walletTransaction.findFirst({ where: { referenceId, type: "topup" } });
   });
 }

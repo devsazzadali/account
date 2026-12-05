@@ -65,18 +65,19 @@ export async function GET(req: Request) {
       disputeRateAll,
       disputeRate90d,
     ] = await Promise.all([
-      // Review aggregates = the reviews table itself (visible rows).
-      // No imported baseline is added on top (owner honesty decision
-      // 2026-12-05): the homepage total, the sidebar and the seller
-      // card all read this one count, so they always agree.
+      // Review aggregates = this store's OWN reviews only (WS7-1,
+      // 2026-12-05): rows imported from the seller's Z2U shop carry no
+      // order (orderId is null) — they are testimonials from another
+      // storefront, displayed labelled as such, and never counted in
+      // this store's rating, totals or positive percentage.
       prisma.review.aggregate({
         _sum: { rating: true },
-        where: { isHidden: false },
+        where: { isHidden: false, orderId: { not: null } },
       }),
       prisma.review.count({
-        where: { rating: { gte: 4 }, isHidden: false },
+        where: { rating: { gte: 4 }, isHidden: false, orderId: { not: null } },
       }),
-      prisma.review.count({ where: { isHidden: false } }),
+      prisma.review.count({ where: { isHidden: false, orderId: { not: null } } }),
       // ONE canonical order summary for every consumer (Seller
       // Information, storefront, admin Home, Sold Orders counts),
       // computed by summarizeOrders with case-insensitive
@@ -186,14 +187,19 @@ export async function GET(req: Request) {
       store,
       seller: store,
     });
-  } catch {
+  } catch (err) {
+    // Graceful fallback for the storefront, but never silent and never
+    // asserting facts the server could not read (WS3 R-8): log the
+    // failure, and omit `store_open` rather than hard-coding `true` —
+    // consumers treat "not explicitly false" as open, so an outage does
+    // not falsely close (or falsely open) the store.
+    console.error("[store/stats] failed:", err);
     return Response.json({
       store_name: "Account Store One",
       store_description: "",
       support_email: null,
       store_logo_url: null,
       store_banner_url: null,
-      store_open: true,
       support_hours: null,
       total_reviews: 0,
       average_rating: null,

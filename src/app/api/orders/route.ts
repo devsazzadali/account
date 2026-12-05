@@ -8,6 +8,7 @@ import { after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getSessionContext, unauthorized, isResponse, requireAdmin } from "@/src/lib/auth-server";
 import { createOrder, maybeReleaseEscrow, ServiceError } from "@/src/lib/order-service";
+import { serverError } from "@/src/lib/api-error";
 import { flushEmailOutbox } from "@/src/lib/mailer";
 import { prisma } from "@/src/lib/db";
 import { serializeRow, serializeRows } from "@/src/lib/serialize";
@@ -40,6 +41,16 @@ async function replayResponse(key: string, userId: string) {
 export async function POST(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized("Please sign in to place an order");
+  // Defence in depth (WS5): the sign-in gate already keeps unverified
+  // addresses out, but an order must never ride on an unverified
+  // session that predates or bypasses it. Staff roles are exempt —
+  // their accounts are provisioned by an admin, not self-registered.
+  if (ctx.profile.role === "user" && !ctx.user.emailVerified) {
+    return Response.json(
+      { error: "Please verify your email address before placing an order. Enter the 6-digit code we sent to your inbox from the sign-in screen." },
+      { status: 403 },
+    );
+  }
   // WS15-F1: Idempotency-Key header (also accepted in the JSON body for
   // non-browser API clients). orders.idempotency_key is a UUID column,
   // so a malformed key is rejected instead of failing the insert.
@@ -82,7 +93,7 @@ export async function POST(req: Request) {
       if (replay) return replay;
     }
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });
-    return Response.json({ error: err instanceof Error ? err.message : "Order failed" }, { status: 500 });
+    return serverError("orders:create", err);
   }
 }
 

@@ -15,8 +15,9 @@ import { SERVICE_FEE } from "@/src/lib/order-service";
 import { orderCode } from "@/src/lib/order-ref";
 import { money } from "@/src/lib/reports";
 import { renderBrandedPdf, fetchLogo } from "@/src/lib/report-pdf";
+import { serverError } from "@/src/lib/api-error";
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function GET_impl(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
   const { id } = await params;
@@ -92,4 +93,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       "Content-Disposition": `attachment; filename="invoice-${code}.pdf"`,
     },
   });
+}
+
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  try { return await GET_impl(req, ctx); } catch (err) { return serverError("orders/invoice-pdf", err); }
 }

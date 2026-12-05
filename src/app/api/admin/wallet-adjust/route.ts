@@ -21,6 +21,8 @@
 //     so escrow-held funds are structurally unreachable from here.
 
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
+import { ServiceError } from "@/src/lib/order-service";
+import { serverError } from "@/src/lib/api-error";
 import { prisma } from "@/src/lib/db";
 import { Prisma } from "@prisma/client";
 
@@ -68,16 +70,39 @@ export async function POST(req: Request) {
 
       const before = new Prisma.Decimal(wallet.balance);
       if (direction === "debit" && before.lt(amount)) {
-        throw Object.assign(
-          new Error(`Debit exceeds the available balance ($${before.toFixed(2)})`),
-          { status: 422 }
+        throw new ServiceError(
+          `Debit exceeds the available balance ($${before.toFixed(2)})`,
+          422,
         );
       }
 
-      const updated = await tx.wallet.update({
-        where: { id: wallet.id },
-        data: { balance: direction === "credit" ? { increment: amount } : { decrement: amount } },
-      });
+      // Debit is a conditional compare-and-set (WS1 finding): the
+      // balance condition rides on the UPDATE itself, so two concurrent
+      // debits cannot both pass against the same starting balance and
+      // drive the wallet negative. Credit stays a plain increment.
+      let updated: { balance: Prisma.Decimal };
+      if (direction === "debit") {
+        const res = await tx.wallet.updateMany({
+          where: { id: wallet.id, balance: { gte: amount } },
+          data: { balance: { decrement: amount } },
+        });
+        if (res.count !== 1) {
+          throw new ServiceError(
+            `Debit exceeds the available balance ($${before.toFixed(2)})`,
+            422,
+          );
+        }
+        updated = await tx.wallet.findUniqueOrThrow({
+          where: { id: wallet.id },
+          select: { balance: true },
+        });
+      } else {
+        updated = await tx.wallet.update({
+          where: { id: wallet.id },
+          data: { balance: { increment: amount } },
+          select: { balance: true },
+        });
+      }
 
       const ledger = await tx.walletTransaction.create({
         data: {
@@ -122,8 +147,14 @@ export async function POST(req: Request) {
       return { balance: new Prisma.Decimal(updated.balance).toFixed(2), transactionId: ledger.id };
     });
     return Response.json({ ok: true, ...result });
-  } catch (e: any) {
-    const status = typeof e?.status === "number" ? e.status : 500;
-    return Response.json({ error: e?.message || "Adjustment failed" }, { status });
+  } catch (e) {
+    // Only ServiceError carries a client-safe message + status (WS3 R-5).
+    // Anything else (Prisma/Neon/driver throws) is logged and answered
+    // with the fixed safe sentence — never the raw message, and never a
+    // status code taken from an arbitrary thrown object.
+    if (e instanceof ServiceError) {
+      return Response.json({ error: e.message }, { status: e.status });
+    }
+    return serverError("admin/wallet-adjust", e);
   }
 }

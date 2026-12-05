@@ -43,31 +43,40 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  const event = JSON.parse(payload);
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object;
-    if (session.payment_status === "paid") {
-      if (session.metadata?.purpose === "topup") {
-        // Wallet top-up by card — credit the wallet (idempotent on the
-        // session id inside creditStripeTopup).
-        const userId = String(session.metadata.user_id || "");
-        const amountUsd = Number(session.amount_total || 0) / 100;
-        if (userId && amountUsd > 0) await creditStripeTopup(userId, amountUsd, session.id);
-      } else {
-        await markStripePaid(session.id);
-        if (session.payment_intent) {
-          await prisma.order.update({
-            where: { stripeSessionId: session.id },
-            data: { paymentIntentId: String(session.payment_intent) },
-          }).catch(() => undefined);
+  // Register the mail flush FIRST (WS3 R-12): settling queues lifecycle
+  // mail inside order-service, and a processing throw below must not
+  // skip the flush registration.
+  after(() => flushEmailOutbox());
+
+  // Processing is guarded (WS3 R-12): a payload that passes HMAC but is
+  // not valid JSON, or a settle that throws, must produce a deliberate,
+  // logged 500 — Stripe retries 5xx, so the retry decision is explicit
+  // rather than an unhandled crash with no route context.
+  try {
+    const event = JSON.parse(payload);
+    if (event.type === "checkout.session.completed") {
+      const session = event.data.object;
+      if (session.payment_status === "paid") {
+        if (session.metadata?.purpose === "topup") {
+          // Wallet top-up by card — credit the wallet (idempotent on the
+          // session id inside creditStripeTopup).
+          const userId = String(session.metadata.user_id || "");
+          const amountUsd = Number(session.amount_total || 0) / 100;
+          if (userId && amountUsd > 0) await creditStripeTopup(userId, amountUsd, session.id);
+        } else {
+          await markStripePaid(session.id);
+          if (session.payment_intent) {
+            await prisma.order.update({
+              where: { stripeSessionId: session.id },
+              data: { paymentIntentId: String(session.payment_intent) },
+            }).catch(() => undefined);
+          }
         }
       }
     }
+  } catch (err) {
+    console.error("[stripe/webhook] processing failed:", err);
+    return Response.json({ error: "Webhook processing failed" }, { status: 500 });
   }
-  // Settling a card payment queues lifecycle mail (payment confirmed /
-  // delivered / wallet topped up) inside order-service — flush it here;
-  // this route previously never flushed, so webhook-settled mail waited
-  // for an unrelated later request, or forever.
-  after(() => flushEmailOutbox());
   return Response.json({ received: true });
 }

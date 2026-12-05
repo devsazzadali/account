@@ -288,7 +288,10 @@ export async function walletLedger(period: ReportPeriod): Promise<WalletLedgerRo
 // ── CSV ──────────────────────────────────────────────────────────────
 
 export function csvCell(v: unknown): string {
-  const s = v === null || v === undefined ? "" : String(v);
+  let s = v === null || v === undefined ? "" : String(v);
+  // Formula injection (WS1 finding): see finance-export — neutralise
+  // leading formula characters with an apostrophe.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

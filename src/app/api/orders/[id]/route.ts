@@ -38,6 +38,7 @@ import {
   confirmPartialReceipt,
   cancelRemainder,
 } from "@/src/lib/order-service";
+import { serverError } from "@/src/lib/api-error";
 
 async function loadOrder(id: string) {
   return prisma.order.findUnique({
@@ -107,6 +108,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const body = await req.json().catch(() => ({}));
   const action = String(body.action || "");
   const isAdmin = await hasStaffStanding(ctx);
+  // Money-moving actions (refund, escrow-releasing completion) are
+  // FULL-ADMIN only (WS1 finding): managers keep delivery/progress/
+  // proof work and — pending the owner's explicit ruling — dispute
+  // resolution, but they cannot move money through this endpoint,
+  // matching the 403 they already get from every money API.
+  const isFullAdmin = ctx.profile.role === "admin";
   const uid = ctx.user.id;
 
   try {
@@ -161,11 +168,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         result = await resendDelivery(id);
         break;
       case "complete":
-        if (!isAdmin) return forbidden();
+        if (!isFullAdmin) return forbidden();
         result = await adminCompleteOrder(id);
         break;
       case "refund":
-        if (!isAdmin) return forbidden();
+        if (!isFullAdmin) return forbidden();
         result = await adminRefundOrder(id);
         break;
       case "resolve_dispute":
@@ -214,6 +221,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
   } catch (err) {
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });
-    return Response.json({ error: err instanceof Error ? err.message : "Action failed" }, { status: 500 });
+    return serverError("orders:action", err);
   }
 }

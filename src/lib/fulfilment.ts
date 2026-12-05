@@ -123,5 +123,5 @@ export function deliveryInfo(raw?: string | null): DeliveryInfo {
  */
 export function etaLine(etaHours?: number | null): string | null {
   if (etaHours == null || !Number.isFinite(etaHours) || etaHours <= 0) return null;
-  return `Delivery within ~${etaHours} hours of payment verification`;
+  return `Delivery within ~${etaHours} hour${etaHours === 1 ? "" : "s"} of payment verification`;
 }

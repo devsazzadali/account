@@ -9,8 +9,9 @@
 
 import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
+import { serverError } from "@/src/lib/api-error";
 
-export async function POST(req: Request) {
+async function POST_impl(req: Request) {
   const gate = await requireAdminStrict(req) // Manager scope: user management (suspend/unsuspend) is a full-admin surface (managers are order-scoped);
   if (isResponse(gate)) return gate;
 
@@ -34,4 +35,8 @@ export async function POST(req: Request) {
     create: { userId, isBlocked: blocked },
   });
   return Response.json({ user_id: userId, is_blocked: row.isBlocked });
+}
+
+export async function POST(req: Request) {
+  try { return await POST_impl(req); } catch (err) { return serverError("admin/risk", err); }
 }

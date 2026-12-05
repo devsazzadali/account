@@ -17,7 +17,24 @@ if (!connectionString) {
   );
 }
 
-const adapter = new PrismaNeon({ connectionString: connectionString ?? "" });
+// Bounded waits (WS3 R-9): without explicit timeouts a plain query against
+// a cold/throttled/half-open Neon endpoint hangs until the platform kills
+// the invocation. Append conservative bounds unless the operator already
+// set them in the connection string — never override operator values.
+function withBoundedTimeouts(raw: string): string {
+  if (!raw) return raw;
+  try {
+    const url = new URL(raw);
+    if (!url.searchParams.has("connect_timeout")) url.searchParams.set("connect_timeout", "10");
+    if (!url.searchParams.has("pool_timeout")) url.searchParams.set("pool_timeout", "20");
+    if (!url.searchParams.has("statement_timeout")) url.searchParams.set("statement_timeout", "30000");
+    return url.toString();
+  } catch {
+    return raw; // unparseable URL — leave untouched; Prisma will surface it
+  }
+}
+
+const adapter = new PrismaNeon({ connectionString: withBoundedTimeouts(connectionString ?? "") });
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 

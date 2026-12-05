@@ -4,7 +4,7 @@
 export const SITE_URL = "https://www.accountstoreone.com";
 export const SITE_NAME = "Account Store One";
 export const SITE_DESCRIPTION =
-  "Buy verified premium accounts and subscriptions — Netflix, Spotify, IPTV, gaming accounts and more — with instant delivery, escrow buyer protection and 24/7 support.";
+  "Buy verified premium accounts and subscriptions — Netflix, Spotify, IPTV and more — from a single verified seller, with personal delivery and escrow buyer protection on every order.";
 export const OG_IMAGE = "/opengraph-image";
 /** Default currency across the store (matches the live site). */
 const CURRENCY = "USD";
@@ -24,7 +24,7 @@ export function organizationJsonLd() {
     url: SITE_URL,
     logo: absoluteUrl("/icon"),
     description: SITE_DESCRIPTION,
-    slogan: "Verified premium accounts, delivered instantly.",
+    slogan: "Verified premium accounts, delivered by the store itself.",
   };
 }
 
@@ -69,8 +69,10 @@ export function productJsonLd(p: ProductJsonLdInput) {
     name: p.title,
     url,
     description:
-      p.description?.split("--- Properties ---")[0].trim() ||
-      `${p.title} — premium digital account with instant delivery and buyer protection from ${SITE_NAME}.`,
+      // WS7-17: structured data never quotes the raw import fragment —
+      // the caller passes a composed sentence (see the product page).
+      p.description?.trim() ||
+      `${p.title} — premium digital account from ${SITE_NAME}, a single verified seller, with escrow buyer protection on every order.`,
     category: p.category ?? "Digital Accounts",
     brand: { "@type": "Brand", name: SITE_NAME },
     offers: {

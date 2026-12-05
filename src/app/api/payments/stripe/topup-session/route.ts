@@ -54,10 +54,15 @@ export async function POST(req: Request) {
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: form.toString(),
+    // Bounded (WS3 R-10): a slow Stripe must fail fast and retryably.
+    signal: AbortSignal.timeout(10_000),
   });
   const session = await res.json();
   if (!res.ok) {
-    return Response.json({ error: session?.error?.message || "Stripe session creation failed" }, { status: 502 });
+    // Provider prose is logged, not forwarded (WS3 R-12): the buyer gets
+    // a fixed sentence; Stripe's raw message stays server-side.
+    console.error("[stripe] session creation failed:", session?.error?.message || res.status);
+    return Response.json({ error: "Card payment could not be started — please try again or use another method." }, { status: 502 });
   }
   return Response.json({ url: session.url, session_id: session.id });
 }

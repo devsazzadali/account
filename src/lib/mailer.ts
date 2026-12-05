@@ -337,6 +337,9 @@ export async function flushEmailOutbox(limit = 20): Promise<void> {
       try {
         const res = await fetch(`${cfg.apiBase}/emails`, {
           method: "POST",
+          // Bounded per row (WS3 R-10): one hung provider connection must
+          // not stall the whole outbox flush.
+          signal: AbortSignal.timeout(15_000),
           headers: {
             Authorization: `Bearer ${cfg.apiKey}`,
             "Content-Type": "application/json",

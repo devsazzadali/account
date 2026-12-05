@@ -545,6 +545,17 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
         delete body.role;
         delete body.mustResetPassword;
         delete body.id;
+        // WS6: the premium flag is granted by the store, never self-set
+        // (it is display-only today, but the boundary is the point), and
+        // the username/name rules match /api/me so this generic path
+        // cannot bypass them.
+        delete body.isPremium;
+        if (typeof body.username === "string" && !/^[A-Za-z0-9_.-]{3,24}$/.test(body.username)) {
+          return fail("Username must be 3–24 characters: letters, numbers, dots, underscores or hyphens", 400);
+        }
+        if (typeof body.fullName === "string" && body.fullName.length > 80) {
+          return fail("Name is too long (max 80 characters)", 400);
+        }
       }
       const filters = parseFilters(sp);
       const scope = scopeFor(table, ctx);

@@ -8,9 +8,16 @@
 
 import { fetchAuthUser } from "@/src/lib/auth-server";
 import { getPaymentConfig } from "@/src/lib/settings-store";
+import { serverError } from "@/src/lib/api-error";
 
 export async function GET(req: Request) {
-  await fetchAuthUser(req.headers.get("cookie"));
-  const config = await getPaymentConfig();
-  return Response.json(config);
+  try {
+    await fetchAuthUser(req.headers.get("cookie"));
+    const config = await getPaymentConfig();
+    return Response.json(config);
+  } catch (err) {
+    // Public checkout-path route (WS3 R-7): a DB failure must answer in
+    // the JSON error dialect, not an unhandled HTML 500.
+    return serverError("payments/config", err);
+  }
 }

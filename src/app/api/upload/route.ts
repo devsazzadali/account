@@ -28,9 +28,23 @@ function sniffType(b: Buffer): string | null {
   if (b.length >= 4 && b.toString("ascii", 0, 4) === "GIF8") return "image/gif";
   if (b.length >= 12 && b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP") return "image/webp";
   if (b.length >= 4 && b.toString("ascii", 0, 4) === "%PDF") return "application/pdf";
-  // Plain text: printable/whitespace bytes only in the sampled head.
+  // Plain text: the sampled head must decode as UTF-8 (fatal mode) and
+  // carry no control bytes other than tab/LF/CR. (WS1 finding: the old
+  // byte test accepted any byte >= 128, so crafted binary could pass
+  // as text/plain.) A multi-byte character split at the sample edge is
+  // retried with a shorter head before giving up.
   const head = b.subarray(0, 512);
-  if (head.length > 0 && head.every((c) => c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127) || c >= 128)) return "text/plain";
+  if (head.length > 0) {
+    for (const len of [head.length, head.length - 3]) {
+      if (len <= 0) break;
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(head.subarray(0, len));
+        // eslint-disable-next-line no-control-regex
+        if (!/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)) return "text/plain";
+        break;
+      } catch { /* not valid UTF-8 at this length — retry shorter */ }
+    }
+  }
   return null;
 }
 
@@ -41,8 +55,20 @@ export async function POST(req: Request) {
     const form = await req.formData().catch(() => null);
     const file = form?.get("file");
     // "bucket" is the historical field name; "purpose" is accepted too.
-    const purpose =
+    const requestedPurpose =
       String(form?.get("purpose") || form?.get("bucket") || "misc").replace(/[^a-z0-9_-]/gi, "").slice(0, 32) || "misc";
+    // Purpose is an access-control decision, not a client choice (WS1
+    // finding): the serving route treats avatars/profiles/branding as
+    // world-readable, so which purposes a caller may claim depends on
+    // their role. Buyers get the private-by-default set; staff
+    // additionally get the public storefront purposes. Anything else
+    // falls back to "misc" (uploader/staff only) — a buyer can no
+    // longer make a file public by naming a public purpose.
+    const isStaff = ctx.profile.role === "admin" || ctx.profile.role === "moderator";
+    const allowedPurposes = isStaff
+      ? ["avatars", "profiles", "branding", "messages", "proofs", "misc"]
+      : ["avatars", "messages", "proofs", "misc"];
+    const purpose = allowedPurposes.includes(requestedPurpose) ? requestedPurpose : "misc";
     if (!(file instanceof File)) return Response.json({ error: "No file provided" }, { status: 400 });
     if (file.size > MAX_BYTES) return Response.json({ error: "File is larger than 5 MB" }, { status: 413 });
     if (!ALLOWED.has(file.type)) return Response.json({ error: `File type ${file.type || "unknown"} is not allowed` }, { status: 415 });

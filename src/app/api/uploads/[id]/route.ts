@@ -99,6 +99,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     });
   } catch (err) {
     console.error("[uploads] read failed:", err);
-    return Response.json({ error: "upload_read_failed" }, { status: 500 });
+    return Response.json({ error: "Could not read this file" }, { status: 500 });
   }
 }

@@ -169,6 +169,7 @@ export async function getHomeData(limit = 30): Promise<HomeData> {
           rating: r.rating,
           comment: r.comment,
           createdAt: r.createdAt.toISOString(),
+          imported: r.orderId == null,
         }),
       ),
     };

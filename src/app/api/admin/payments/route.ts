@@ -16,6 +16,7 @@ import { prisma } from "@/src/lib/db";
 import { serializeRows, serializeRow } from "@/src/lib/serialize";
 import { reviewPaymentRequest, ServiceError } from "@/src/lib/order-service";
 import { reviewTopupClaim, PaymentClaimError } from "@/src/lib/manual-payments";
+import { serverError } from "@/src/lib/api-error";
 import { flushEmailOutbox } from "@/src/lib/mailer";
 
 export async function GET(req: Request) {
@@ -70,6 +71,6 @@ export async function POST(req: Request) {
   } catch (err) {
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });
     if (err instanceof PaymentClaimError) return Response.json({ error: err.message }, { status: err.status });
-    return Response.json({ error: err instanceof Error ? err.message : "Review failed" }, { status: 500 });
+    return serverError("admin/payments:review", err);
   }
 }

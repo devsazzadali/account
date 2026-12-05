@@ -8,6 +8,7 @@
 import { getSessionContext, unauthorized, forbidden } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { serializeRow } from "@/src/lib/serialize";
+import { serverError } from "@/src/lib/api-error";
 
 function clampRating(v: unknown): number | null {
   if (v === undefined || v === null || v === "") return null;
@@ -15,7 +16,7 @@ function clampRating(v: unknown): number | null {
   return Number.isFinite(n) ? Math.min(5, Math.max(1, n)) : null;
 }
 
-export async function POST(req: Request) {
+async function POST_impl(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
   const body = await req.json().catch(() => ({}));
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
   const comment = String(body.comment || "").trim();
   if (!orderId) return Response.json({ error: "order_id is required" }, { status: 422 });
   if (comment.length < 3) return Response.json({ error: "Please write a few words about your experience" }, { status: 422 });
+  if (comment.length > 2000) return Response.json({ error: "Review is too long (max 2,000 characters)" }, { status: 422 });
 
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) return Response.json({ error: "Order not found" }, { status: 404 });
@@ -48,4 +50,8 @@ export async function POST(req: Request) {
     },
   });
   return Response.json({ review: serializeRow(review as unknown as Record<string, unknown>) }, { status: 201 });
+}
+
+export async function POST(req: Request) {
+  try { return await POST_impl(req); } catch (err) { return serverError("reviews:create", err); }
 }

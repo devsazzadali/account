@@ -7,8 +7,9 @@ import { requireAdminStrict, isResponse } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { getEmailConfig, flushEmailOutbox } from "@/src/lib/mailer";
 import { serializeRows } from "@/src/lib/serialize";
+import { serverError } from "@/src/lib/api-error";
 
-export async function GET(req: Request) {
+async function GET_impl(req: Request) {
   const gate = await requireAdminStrict(req) // Manager scope: email outbox is a full-admin surface (managers are order-scoped);
   if (isResponse(gate)) return gate;
   const status = new URL(req.url).searchParams.get("status") || undefined;
@@ -31,10 +32,17 @@ export async function GET(req: Request) {
 }
 
 /** POST → attempt to flush pending mail now (no-op when unconfigured). */
-export async function POST(req: Request) {
+async function POST_impl(req: Request) {
   const gate = await requireAdminStrict(req) // Manager scope: email outbox is a full-admin surface (managers are order-scoped);
   if (isResponse(gate)) return gate;
   await flushEmailOutbox(100);
   const cfg = await getEmailConfig();
   return Response.json({ ok: true, email_configured: cfg.configured });
+}
+
+export async function GET(req: Request) {
+  try { return await GET_impl(req); } catch (err) { return serverError("admin/outbox:get", err); }
+}
+export async function POST(req: Request) {
+  try { return await POST_impl(req); } catch (err) { return serverError("admin/outbox:flush", err); }
 }

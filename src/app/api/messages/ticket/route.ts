@@ -18,8 +18,9 @@ import {
   threadRowsWhere,
   threadSubjectOf,
 } from "@/src/lib/message-threads";
+import { serverError } from "@/src/lib/api-error";
 
-export async function POST(req: Request) {
+async function POST_impl(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
   const body = await req.json().catch(() => ({}));
@@ -48,4 +49,8 @@ export async function POST(req: Request) {
     data: { ticketStatus: status },
   });
   return Response.json({ ok: true, ticket_status: status });
+}
+
+export async function POST(req: Request) {
+  try { return await POST_impl(req); } catch (err) { return serverError("messages/ticket", err); }
 }

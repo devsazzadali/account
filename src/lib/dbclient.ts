@@ -86,7 +86,7 @@ class QueryBuilder implements PromiseLike<Result<any>> {
         for (const o of this.orders) params.append("order", `${o.col}.${o.ascending ? "asc" : "desc"}`);
         if (this.limitN != null) params.set("limit", String(this.limitN));
         if (this.singleFlag) params.set("single", "1");
-        const res = await fetch(`/api/db/${this.table}?${params.toString()}`, { credentials: "same-origin" });
+        const res = await fetch(`/api/db/${this.table}?${params.toString()}`, { credentials: "same-origin", signal: AbortSignal.timeout(15_000) });
         const json = await res.json();
         if (this.maybeSingleFlag && json.error) return { data: null, error: null };
         return { data: json.data ?? null, error: json.error ?? null, count: typeof json.count === "number" ? json.count : undefined };
@@ -99,6 +99,7 @@ class QueryBuilder implements PromiseLike<Result<any>> {
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(this.payload),
+          signal: AbortSignal.timeout(15_000),
         });
         const json = await res.json();
         if (json.error) return { data: null, error: json.error };
@@ -111,6 +112,7 @@ class QueryBuilder implements PromiseLike<Result<any>> {
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(this.payload),
+          signal: AbortSignal.timeout(15_000),
         });
         const json = await res.json();
         if (json.error) return { data: null, error: json.error };
@@ -118,7 +120,7 @@ class QueryBuilder implements PromiseLike<Result<any>> {
         return { data: this.singleFlag ? rows[0] ?? null : rows, error: null };
       }
       // delete
-      const res = await fetch(url, { method: "DELETE", credentials: "same-origin" });
+      const res = await fetch(url, { method: "DELETE", credentials: "same-origin", signal: AbortSignal.timeout(15_000) });
       const json = await res.json();
       if (json.error) return { data: null, error: json.error };
       return { data: json.data || [], error: null };
@@ -186,7 +188,7 @@ export class PollingChannel {
               const m = h.filter.match(/^([a-z_]+)=eq\.(.+)$/);
               if (m) url += `&eq.${m[1]}=${enc(m[2])}`;
             }
-            const res = await fetch(url, { credentials: "same-origin" });
+            const res = await fetch(url, { credentials: "same-origin", signal: AbortSignal.timeout(15_000) });
             const json = await res.json().catch(() => null);
             if (!res.ok || !json || json.error || !Array.isArray(json.data)) {
               // Failed poll: leave the snapshot AND the initialized
@@ -240,7 +242,7 @@ function storageBucket(bucket: string) {
       const form = new FormData();
       form.set("file", file as Blob, (file as File).name || path.split("/").pop() || "upload");
       form.set("bucket", bucket);
-      const res = await fetch("/api/upload", { method: "POST", credentials: "same-origin", body: form });
+      const res = await fetch("/api/upload", { method: "POST", credentials: "same-origin", body: form, signal: AbortSignal.timeout(30_000) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) return { data: null, error: { message: json.error || "Upload failed" } };
       return { data: { path: json.url, fullPath: json.url }, error: null };

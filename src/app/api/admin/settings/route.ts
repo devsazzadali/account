@@ -39,7 +39,12 @@ async function payload() {
   const allSettings = await getAllSettings();
   const settings: Record<string, string> = {};
   for (const [k, v] of Object.entries(allSettings)) {
-    if (!SECRET_SETTING_KEYS.has(k)) settings[k] = v;
+    // Allowlist, not denylist (WS1 finding): only keys the settings API
+    // itself knows (SETTING_KEYS) may be echoed — a future secret stored
+    // in this table must not leak by default — and never the secrets.
+    if (SECRET_SETTING_KEYS.has(k)) continue;
+    if (!EDITABLE.has(k)) continue;
+    settings[k] = v;
   }
   const rows = await prisma.storeSetting.findMany().catch(() => []);
   const inDb = new Set(rows.map((r) => r.key));
