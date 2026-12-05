@@ -65,6 +65,21 @@ async function hasStaffStanding(ctx: SessionContext): Promise<boolean> {
   return !(await isDeactivatedManager(ctx));
 }
 
+/** Reviewer A S2: a manager's order work never needs the buyer's
+ *  delivered secrets in bulk — credential password, 2FA secret and the
+ *  raw delivery-data payload are full-admin reads. Managers still
+ *  submit deliveries (write path unaffected). */
+function stripCredentialsForManager<T extends Record<string, unknown>>(row: T): T {
+  const copy: Record<string, unknown> = { ...row };
+  delete copy.credential_password;
+  delete copy.credentialPassword;
+  delete copy.two_factor_secret;
+  delete copy.twoFactorSecret;
+  delete copy.delivery_data;
+  delete copy.deliveryData;
+  return copy as T;
+}
+
 function shape(row: Record<string, unknown>) {
   const { product, ...rest } = serializeRow(row);
   // Buyer display name: profile name → profile username → the order's
@@ -95,6 +110,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   order = (await maybeReleaseEscrow(order)) as typeof order;
   const fresh = await loadOrder(id);
+  if (isAdmin && ctx.profile.role !== "admin") {
+    return Response.json({
+      order: stripCredentialsForManager(shape(fresh as unknown as Record<string, unknown>)),
+    });
+  }
   // A lazy escrow release on this read may have queued a completion
   // email — flush it under after() so it actually leaves.
   after(() => flushEmailOutbox());
@@ -128,9 +148,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "pay_wallet":
         result = await payOrderWithWallet(id, uid);
         break;
-      case "cancel":
+      case "cancel": {
+        // Money boundary (Reviewer A S1): cancelling a PAID order
+        // refunds the buyer — a manager may cancel unpaid orders, but
+        // cancelling someone else's paid order is full-admin work.
+        if (!isFullAdmin && isAdmin) {
+          const ord = await loadOrder(id).catch(() => null);
+          if (ord && ord.userId !== uid && ord.paymentStatus === "paid") {
+            return forbidden("Only a full admin can cancel a paid order — it refunds the buyer");
+          }
+        }
         result = await cancelOrder(id, { userId: uid, isAdmin });
         break;
+      }
       case "confirm_receipt":
         result = await confirmReceipt(id, uid);
         break;
@@ -203,9 +233,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "confirm_partial":
         result = await confirmPartialReceipt(id, uid);
         break;
-      case "cancel_remainder":
+      case "cancel_remainder": {
+        // Same money boundary as cancel: a remainder cancel credits
+        // the buyer's wallet pro-rata.
+        if (!isFullAdmin && isAdmin) {
+          const ord = await loadOrder(id).catch(() => null);
+          if (ord && ord.userId !== uid && ord.paymentStatus === "paid") {
+            return forbidden("Only a full admin can cancel the remainder of a paid order — it refunds the buyer");
+          }
+        }
         result = await cancelRemainder(id, { userId: uid, isAdmin });
         break;
+      }
       default:
         return Response.json({ error: `Unknown action: ${action}` }, { status: 400 });
     }
@@ -214,10 +253,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // bare fire-and-forget promise can be frozen once the response is
     // sent, leaving queued mail "pending" forever.
     after(() => flushEmailOutbox());
+    const managerView = isAdmin && !isFullAdmin;
     return Response.json({
       ok: true,
       result: result ? serializeRow(result as Record<string, unknown>) : null,
-      order: fresh ? shape(fresh as unknown as Record<string, unknown>) : null,
+      order: fresh
+        ? managerView
+          ? stripCredentialsForManager(shape(fresh as unknown as Record<string, unknown>))
+          : shape(fresh as unknown as Record<string, unknown>)
+        : null,
     });
   } catch (err) {
     if (err instanceof ServiceError) return Response.json({ error: err.message }, { status: err.status });

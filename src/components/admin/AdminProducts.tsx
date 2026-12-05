@@ -75,6 +75,9 @@ export function AdminProducts({ activeTab }: { activeTab?: string }) {
 
   async function handleUpdateProduct() {
     if (!editing) return;
+    if (!editing.title.trim()) { toast.error("Title cannot be empty"); return; }
+    const price = parseFloat(editing.price);
+    if (!Number.isFinite(price) || price < 0) { toast.error("Enter a valid price (0 or more)"); return; }
     setLoading(true);
     try {
       const { error } = await db.from("products").update({
@@ -359,7 +362,14 @@ export function AdminProducts({ activeTab }: { activeTab?: string }) {
   }
 
   async function handleAddProduct() {
-    if (!newProduct.title || !newProduct.price) return;
+    // WS6: this used to `return` silently — the button appeared dead.
+    // Every rejection now speaks, and numbers are checked in JS before
+    // the (server-re-validated) write.
+    if (!newProduct.title.trim()) { toast.error("Enter a product title"); return; }
+    const price = parseFloat(newProduct.price);
+    if (!newProduct.price || !Number.isFinite(price) || price < 0) { toast.error("Enter a valid price (0 or more)"); return; }
+    const stockVal = parseInt(newProduct.stock);
+    if (newProduct.stock !== "" && (!Number.isFinite(stockVal) || stockVal < 0)) { toast.error("Stock must be 0 or more"); return; }
     setLoading(true);
     try {
       const variants = variantsPayload(newProduct.variants);

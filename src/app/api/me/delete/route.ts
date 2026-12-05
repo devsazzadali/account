@@ -98,6 +98,22 @@ export async function POST(req: Request) {
     return Response.json({ error: "Type DELETE to confirm account deletion." }, { status: 422 });
   }
   const currentPassword: string = typeof body.password === "string" ? body.password : "";
+  // Reviewer A S4-9: deletion is irreversible — for an account that
+  // HAS a password, a session alone is not enough: the current
+  // password is mandatory and the verification below aborts untouched
+  // when it is wrong. (A social-only account has no password to check;
+  // the typed DELETE confirmation remains its gate.)
+  if (!currentPassword) {
+    const cred = await prisma.$queryRaw<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM neon_auth.account
+      WHERE "userId" = ${ctx.user.id} AND "providerId" = 'credential' AND password IS NOT NULL`;
+    if ((cred[0]?.n ?? 0) > 0) {
+      return Response.json(
+        { error: "Enter your current password to delete your account." },
+        { status: 422 },
+      );
+    }
+  }
 
   const userId = ctx.user.id;
 

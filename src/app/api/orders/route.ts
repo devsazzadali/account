@@ -77,7 +77,11 @@ export async function POST(req: Request) {
       email: ctx.user.email,
       productId: String(body.product_id || body.productId || ""),
       quantity: Number(body.quantity || 1),
-      customerEmail: body.customer_email || body.customerEmail,
+      // Reviewer A S4-11: the recorded customer email is ALWAYS the
+      // session account's — a client-supplied value could plant this
+      // order into another account's order list (reads scope by
+      // customerEmail as well as userId).
+      customerEmail: ctx.user.email,
       variantLabel: body.variant_label || body.variantLabel || undefined,
       couponCode: body.coupon_code || body.couponCode || undefined,
       intakeData: body.intake_data ?? body.intakeData,
@@ -108,7 +112,18 @@ export async function GET(req: Request) {
       include: { product: true },
     });
     const released = await Promise.all(orders.map((o) => maybeReleaseEscrow(o)));
-    const rows = serializeRows(released as unknown as Record<string, unknown>[]).map((r) => ({ ...r, order_number: orderCode(String(r.id)) }));
+    let rows: Record<string, unknown>[] = serializeRows(released as unknown as Record<string, unknown>[]).map((r) => ({ ...r, order_number: orderCode(String(r.id)) }));
+    if ((gate as { profile?: { role?: string } }).profile?.role !== "admin") {
+      // Reviewer A S2: managers never receive delivered credentials,
+      // 2FA secrets or raw delivery payloads in list reads either.
+      rows = rows.map((r) => {
+        const copy = { ...r };
+        delete copy.credential_password;
+        delete copy.two_factor_secret;
+        delete copy.delivery_data;
+        return copy;
+      });
+    }
     after(() => flushEmailOutbox());
     return Response.json({ orders: rows });
   }

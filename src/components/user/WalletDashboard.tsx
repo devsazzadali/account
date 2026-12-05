@@ -136,7 +136,8 @@ export function WalletDashboard() {
   async function submitClaim() {
     const amt = Number(amount);
     if (!selectedMethod) { toast.error("Choose a payment method"); return; }
-    if (!amt || amt <= 0) { toast.error("Enter the amount you sent (USD)"); return; }
+    if (!amt || !Number.isFinite(amt) || amt <= 0) { toast.error("Enter the amount you sent (USD)"); return; }
+    if (amt > 10000) { toast.error("Top-up claims are limited to $10,000 per claim"); return; }
     if (reference.trim().length < 4) { toast.error("Enter the transfer reference / transaction ID"); return; }
     setClaimBusy(true);
     try {

@@ -33,6 +33,11 @@ async function GET_impl(req: Request) {
 async function PATCH_impl(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
+  // Reviewer A S4-13: a suspended account is read-only everywhere,
+  // not just in the generic DB endpoint.
+  if (ctx.profile.role === "user" && (await isUserBlocked(ctx.user.id))) {
+    return Response.json({ error: "This account is suspended — profile changes are unavailable." }, { status: 403 });
+  }
   const body = await req.json().catch(() => ({}));
   const data: Record<string, unknown> = {};
   if (typeof body.username === "string" && body.username.trim()) {

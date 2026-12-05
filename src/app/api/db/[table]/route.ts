@@ -250,6 +250,9 @@ function policyFor(table: string, method: string, ctx: Ctx): Policy {
 function scopeFor(table: string, ctx: Ctx): Row | null {
   // Hidden reviews are never readable by non-staff (incl. anonymous).
   if (table === "reviews" && !ctx.isStaff) return { isHidden: false };
+  // Reviewer A S4-12: public product reads never include deactivated
+  // listings (checkout already re-checks; this closes the disclosure).
+  if (table === "products" && !ctx.isStaff) return { isActive: true };
   if (!ctx.user) return null;
   if (table === "order_events" && !ctx.isStaff) return { order: { userId: ctx.user.id } };
   if (ctx.isAdmin) return null;
@@ -357,7 +360,11 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
         };
       }
       const orderBy = parseOrder(sp);
-      const take = sp.get("limit") ? Number(sp.get("limit")) : undefined;
+      // Reviewer A S3-6: an explicit limit is clamped (NaN/huge values
+      // can no longer force a full-table read + serialisation).
+      const take = sp.get("limit")
+        ? Math.min(Math.max(Math.floor(Number(sp.get("limit"))) || 1, 1), 500)
+        : undefined;
       const skip = sp.get("offset") ? Number(sp.get("offset")) : undefined;
       // Exact-count mode (select=count): return the filtered COUNT with
       // no row payload — for screens that render only the number
@@ -396,6 +403,16 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
         for (const it of items) {
           it.username = (ctx.profile?.username as string) || it.username;
           it.userId = ctx.user.id;
+          // Reviewer A S3-5: store-side fields are never the buyer's
+          // to set — a forged `reply` would render as the store's own
+          // answer inside the buyer's thread.
+          delete it.reply;
+          delete it.ticketStatus;
+          delete it.createdAt;
+          it.status = "unread";
+          if (typeof it.message === "string" && it.message.length > 4000) {
+            return fail("Message is too long (max 4,000 characters)", 400);
+          }
         }
       }
       // ধাপ ৫ক৩ — store replies join the same stable identity: stamp the
@@ -517,6 +534,15 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
     }
 
     if (method === "PATCH") {
+      // Reviewer A S3-7: an unfiltered, unscoped PATCH/DELETE would
+      // mass-update every row the caller can reach (for a manager on
+      // orders: the whole store). Require a filter or an owner scope.
+      {
+        const f = parseFilters(sp);
+        if (Object.keys(f).length === 0 && !scopeFor(table, ctx)) {
+          return fail("A filter is required for updates", 400);
+        }
+      }
       const body = convertInput((await req.json()) as Row, TABLES[table].model);
       // ASO QA 2026-11-29 finding #3 (High): a manager could PATCH any
       // order field (totalPrice, status, paymentStatus, stripeSessionId…)
@@ -545,16 +571,24 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
         delete body.role;
         delete body.mustResetPassword;
         delete body.id;
-        // WS6: the premium flag is granted by the store, never self-set
-        // (it is display-only today, but the boundary is the point), and
-        // the username/name rules match /api/me so this generic path
-        // cannot bypass them.
-        delete body.isPremium;
+        // WS6 + Reviewer A S3-4: a non-admin profile PATCH is an
+        // ALLOWLIST (username, fullName, bio, avatarUrl — the same
+        // fields /api/me accepts). Everything else, premium flag
+        // included, is admin-written only.
+        for (const k of Object.keys(body)) {
+          if (!["username", "fullName", "bio", "avatarUrl"].includes(k)) delete body[k];
+        }
         if (typeof body.username === "string" && !/^[A-Za-z0-9_.-]{3,24}$/.test(body.username)) {
           return fail("Username must be 3–24 characters: letters, numbers, dots, underscores or hyphens", 400);
         }
         if (typeof body.fullName === "string" && body.fullName.length > 80) {
           return fail("Name is too long (max 80 characters)", 400);
+        }
+        if (typeof body.bio === "string" && body.bio.length > 500) {
+          return fail("Bio is too long (max 500 characters)", 400);
+        }
+        if (typeof body.avatarUrl === "string" && (body.avatarUrl.length > 500 || !/^(\/api\/uploads\/|https?:\/\/)/.test(body.avatarUrl))) {
+          return fail("Avatar must be an uploaded image or an http(s) image URL", 400);
         }
       }
       const filters = parseFilters(sp);
@@ -588,6 +622,12 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
     }
 
     if (method === "DELETE") {
+      {
+        const f = parseFilters(sp);
+        if (Object.keys(f).length === 0 && !scopeFor(table, ctx)) {
+          return fail("A filter is required for deletes", 400);
+        }
+      }
       const filters = parseFilters(sp);
       const scope = scopeFor(table, ctx);
       const where = scope ? { AND: [filters, scope] } : filters;

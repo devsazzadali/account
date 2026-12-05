@@ -674,12 +674,14 @@ export function AdminMessages({ setActiveTab }: { setActiveTab?: (tab: string) =
                 <input
                   value={broadcastTitle}
                   onChange={e => setBroadcastTitle(e.target.value)}
+                  maxLength={200}
                   placeholder="Announcement title (e.g. Weekend maintenance)"
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-3.5 text-sm font-bold"
                 />
                 <textarea
                   value={broadcastMessage}
                   onChange={e => setBroadcastMessage(e.target.value)}
+                  maxLength={5000}
                   placeholder="Announcement message..."
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-sm min-h-[150px] resize-none"
                 />

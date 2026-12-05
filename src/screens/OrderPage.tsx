@@ -606,6 +606,7 @@ export function OrderPage() {
                 <textarea
                   value={disputeReason}
                   onChange={(e) => setDisputeReason(e.target.value)}
+                  maxLength={2000}
                   rows={3}
                   placeholder="Describe the problem (e.g. credentials don't work, wrong account)…"
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-red-300 transition-all resize-none"
@@ -776,6 +777,7 @@ function OrderReview({ order }: { order: any }) {
       <textarea
         value={comment}
         onChange={(e) => setComment(e.target.value)}
+        maxLength={2000}
         rows={3}
         placeholder="How was the account and the delivery?"
         className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-primary-500 transition-all resize-none"

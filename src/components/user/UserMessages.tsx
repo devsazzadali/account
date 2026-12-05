@@ -692,6 +692,7 @@ export function UserMessages() {
               <textarea
                  ref={textareaRef}
                  value={newMessage}
+                 maxLength={4000}
                  onChange={e => setNewMessage(e.target.value)}
                  onKeyDown={e => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), handleSendMessage())}
                  placeholder="Type your message here..."

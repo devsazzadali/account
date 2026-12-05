@@ -52,7 +52,15 @@ export async function GET(req: Request) {
   try {
     const s = await getAllSettings();
     const ctx = await getSessionContext(req).catch(() => null);
-    const isStaff = ctx?.profile.role === "admin" || ctx?.profile.role === "moderator";
+    // Reviewer A S2-3: a deactivated manager is not staff here either —
+    // every other staff surface drops them via the risk-profile check.
+    const isStaff =
+      ctx?.profile.role === "admin" ||
+      (ctx?.profile.role === "moderator" && ctx?.user?.id
+        ? !((await prisma.userRiskProfile
+            .findUnique({ where: { userId: ctx.user.id }, select: { isBlocked: true } })
+            .catch(() => null))?.isBlocked ?? false)
+        : false);
     const now = Date.now();
     const [
       reviewAgg,

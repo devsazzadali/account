@@ -118,6 +118,14 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
 
   async function handleUpdateProfile() {
     if (!user) return;
+    // WS6: mirror the server rules in the form so a bad value is
+    // explained here instead of bouncing off the API.
+    if (username.trim() && !/^[A-Za-z0-9_.-]{3,24}$/.test(username.trim())) {
+      toast.error("Username must be 3–24 characters: letters, numbers, dots, underscores or hyphens.");
+      return;
+    }
+    if (fullName.length > 80) { toast.error("Name is too long (max 80 characters)."); return; }
+    if (bio.length > 500) { toast.error("Bio is too long (max 500 characters)."); return; }
     setSaving(true);
     try {
       const { error } = await db
@@ -478,7 +486,7 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                             disabled, and the account closed. Past orders remain on the store&rsquo;s
                             records. Type <span className="font-black text-red-600">DELETE</span> to confirm.
                         </p>
-                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-2">Current password (if you signed up with one)</label>
+                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 mb-2">Current password</label>
                         <input
                             type="password"
                             autoComplete="current-password"
@@ -495,7 +503,7 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                         />
                         <div className="flex gap-3">
                             <button disabled={deleting} onClick={() => setDeleteOpen(false)} className="flex-1 py-3.5 bg-slate-100 text-slate-600 rounded-xl font-black text-[11px] uppercase tracking-widest">Keep Account</button>
-                            <button disabled={deleteText !== "DELETE" || deleting} onClick={handleDeleteAccount} className="flex-1 py-3.5 bg-red-600 text-white rounded-xl font-black text-[11px] uppercase tracking-widest hover:bg-red-700 disabled:opacity-40 flex items-center justify-center gap-2">
+                            <button disabled={deleteText !== "DELETE" || !deletePassword || deleting} onClick={handleDeleteAccount} className="flex-1 py-3.5 bg-red-600 text-white rounded-xl font-black text-[11px] uppercase tracking-widest hover:bg-red-700 disabled:opacity-40 flex items-center justify-center gap-2">
                                 {deleting ? <Loader2 size={14} className="animate-spin" /> : "Delete Forever"}
                             </button>
                         </div>

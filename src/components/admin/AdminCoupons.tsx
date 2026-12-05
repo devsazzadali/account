@@ -61,6 +61,13 @@ export function AdminCoupons() {
   useEffect(() => { load(); }, []);
 
   async function create() {
+    // WS6: mirror the server's coupon rules in the form.
+    const v = Number(form.value);
+    if (!Number.isFinite(v) || v <= 0) { toast.error("Discount value must be greater than zero"); return; }
+    if (form.type === "percent" && v > 100) { toast.error("Percent discount cannot exceed 100"); return; }
+    if (form.min_spend !== "" && (!Number.isFinite(Number(form.min_spend)) || Number(form.min_spend) < 0)) { toast.error("Minimum spend must be 0 or more"); return; }
+    if (form.scope === "product" && !form.product_id) { toast.error("Choose the product this coupon applies to"); return; }
+    if (form.scope === "category" && !form.category) { toast.error("Choose the category this coupon applies to"); return; }
     try {
       const res = await fetch("/api/coupons", {
         method: "POST",

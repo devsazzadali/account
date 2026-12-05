@@ -5,7 +5,7 @@
 // caller, one review per order. This replaces the old open product-page
 // form (any signed-in user could review anything).
 
-import { getSessionContext, unauthorized, forbidden } from "@/src/lib/auth-server";
+import { getSessionContext, unauthorized, forbidden, isUserBlocked } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import { serializeRow } from "@/src/lib/serialize";
 import { serverError } from "@/src/lib/api-error";
@@ -17,6 +17,13 @@ function clampRating(v: unknown): number | null {
 }
 
 async function POST_impl(req: Request) {
+  // Reviewer A S4-13: suspended buyers cannot post reviews.
+  {
+    const ctx0 = await getSessionContext(req);
+    if (ctx0 && ctx0.profile.role === "user" && (await isUserBlocked(ctx0.user.id))) {
+      return Response.json({ error: "This account is suspended — reviews are unavailable." }, { status: 403 });
+    }
+  }
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
   const body = await req.json().catch(() => ({}));

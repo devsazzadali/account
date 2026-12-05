@@ -292,6 +292,12 @@ function CreateManagerModal({ onClose, onCreated }: { onClose: () => void; onCre
       toast.error("Name, a valid email and a password of 8+ characters are required.");
       return;
     }
+    // WS6: the toast always promised a *valid* email — now the check
+    // actually tests the format (the server re-validates regardless).
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      toast.error("That email address does not look valid.");
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch("/api/admin/users", {

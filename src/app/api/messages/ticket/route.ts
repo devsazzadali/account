@@ -11,7 +11,7 @@
 // it is omitted, the legacy behaviour applies (every thread of the
 // customer) so older callers keep working.
 
-import { getSessionContext, unauthorized } from "@/src/lib/auth-server";
+import { getSessionContext, unauthorized, isUserBlocked } from "@/src/lib/auth-server";
 import { prisma } from "@/src/lib/db";
 import {
   GENERAL_THREAD_KEY,
@@ -23,6 +23,10 @@ import { serverError } from "@/src/lib/api-error";
 async function POST_impl(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
+  // Reviewer A S4-13: suspended accounts are read-only here too.
+  if (ctx.profile.role === "user" && (await isUserBlocked(ctx.user.id))) {
+    return Response.json({ error: "This account is suspended — support actions are unavailable." }, { status: 403 });
+  }
   const body = await req.json().catch(() => ({}));
   const status = body.status === "closed" ? "closed" : body.status === "open" ? "open" : null;
   if (!status) {
