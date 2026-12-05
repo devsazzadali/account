@@ -1,0 +1,28 @@
+import { neon } from "@neondatabase/serverless";
+import { readFileSync } from "node:fs";
+const sql = neon(process.env.DATABASE_URL);
+const pre = JSON.parse(readFileSync("/tmp/aso_loadtest/pre-state.json", "utf8"));
+const man = JSON.parse(readFileSync("/tmp/aso_loadtest/cleanup2-manifest.json", "utf8"));
+console.log("LEFTOVERS:", JSON.stringify(man.leftovers, null, 1));
+
+const preProfileIds = new Set(pre.authUserList?.map((u) => u.id) || []);
+const profs = await sql.query(`select id, email, role, created_at from profiles order by created_at`);
+console.log("\nPROFILES NOW:");
+for (const p of profs) console.log(" ", p.email, p.role, p.created_at, preProfileIds.has(p.id) ? "(pre)" : "(NEW)");
+const na = await sql.query(`select id, email, "createdAt" from neon_auth."user" order by "createdAt"`);
+console.log("\nNEON_AUTH USERS NOW:");
+for (const u of na) console.log(" ", u.email, u.createdAt, preProfileIds.has(u.id) ? "(pre)" : "(NEW)");
+const pr = await sql.query(`select pr.id, p.email, pr.amount::text amt, pr.status, pr.created_at from payment_requests pr left join profiles p on p.id = pr.user_id`);
+console.log("\nPAYMENT_REQUESTS NOW:", JSON.stringify(pr));
+const urp = await sql.query(`select urp.user_id, p.email, urp.current_score, urp.is_blocked from user_risk_profiles urp left join profiles p on p.id = urp.user_id`);
+console.log("\nUSER_RISK_PROFILES NOW:", JSON.stringify(urp));
+const wal = await sql.query(`select w.user_id, p.email, w.balance::text bal from wallets w left join profiles p on p.id = w.user_id order by p.email`);
+console.log("\nWALLETS NOW:");
+for (const w of wal) console.log(" ", w.email, w.bal, preProfileIds.has(w.user_id) ? "(pre)" : "(NEW)");
+const preKeys = new Set((pre.settings || []).map((s) => s.key));
+const settings = await sql.query(`select key from store_settings order by key`);
+console.log("\nSETTINGS KEYS NEW vs pre:", settings.map((s) => s.key).filter((k) => !preKeys.has(k)));
+const wt = await sql.query(`select t.id, p.email, t.amount::text amt, t.type, t.created_at from wallet_transactions t join wallets w on w.id = t.wallet_id left join profiles p on p.id = w.user_id order by t.created_at desc limit 5`);
+console.log("\nLATEST WALLET TXNS:", JSON.stringify(wt, null, 1));
+const notifNew = await sql.query(`select n.user_id, p.email, n.title, n.created_at from notifications n left join profiles p on p.id = n.user_id where n.created_at >= '2026-12-05T08:40:00Z' order by n.created_at`);
+console.log("\nNOTIFICATIONS IN WINDOW REMAINING:", JSON.stringify(notifNew, null, 1));
