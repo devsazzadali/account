@@ -87,7 +87,7 @@ export function Footer({
             <ul className="space-y-4 text-slate-500 text-sm">
               <li><Link href="/about" className="inline-block py-2.5 hover:text-primary-600 transition-colors">About Us</Link></li>
               <li><Link href="/pricing" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Pricing</Link></li>
-              <li><Link href="/" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Browse Products</Link></li>
+              <li><Link href="/product" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Browse Products</Link></li>
               {signedIn ? (
                 <>
                   <li><Link href="/dashboard" className="inline-block py-2.5 hover:text-primary-600 transition-colors">My Dashboard</Link></li>

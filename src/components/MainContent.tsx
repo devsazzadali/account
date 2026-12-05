@@ -191,6 +191,11 @@ interface MainContentProps {
    *  admin-chosen ordering of the homepage sections. */
   sections: StorefrontSettings["sections"];
   sectionOrder: HomeSectionId[];
+  /** Shop mode (the /product route): force the catalog view — the
+   *  full listing with its header block, sticky toolbar and filters —
+   *  even while the "All" category is selected, and skip the home
+   *  sections. Category pills still switch categories in place. */
+  forceCatalog?: boolean;
 }
 
 import { useSearch } from "./SearchContext";
@@ -281,8 +286,15 @@ export function MainContent({
   initialReviews,
   sections,
   sectionOrder,
+  forceCatalog = false,
 }: MainContentProps) {
   const orderOf = (id: HomeSectionId) => sectionOrder.indexOf(id) + 1;
+  // The catalog view normally means "a category is selected". The
+  // Shop page forces it for the full catalog too ("All" selected),
+  // where the header block titles the view "Shop".
+  const inCatalog = forceCatalog || selectedCategory !== "All";
+  const catalogTitle = selectedCategory === "All" ? "Shop" : selectedCategory;
+  const shopAll = forceCatalog && selectedCategory === "All";
   const { searchQuery, setSearchQuery } = useSearch();
   // Server data only short-circuits the legacy client fetch when it
   // actually contains products; while the Neon products table is still
@@ -513,8 +525,12 @@ export function MainContent({
   // "Subscriptions" means the Streaming category — the store's only
   // subscription offers; "Available Accounts" is everything else.
   const visibleProducts = useMemo(() => {
+    // The Shop page's full-catalog view shows EVERY product — the
+    // Accounts/Subscriptions split only applies inside one category.
     let list = products.filter((p) =>
-      kindTab === "subscriptions" ? p.category === "Streaming" : p.category !== "Streaming",
+      shopAll
+        ? true
+        : kindTab === "subscriptions" ? p.category === "Streaming" : p.category !== "Streaming",
     );
     if (nameFilter.trim()) {
       const q = nameFilter.trim().toLowerCase();
@@ -553,7 +569,7 @@ export function MainContent({
         break;
     }
     return list;
-  }, [products, kindTab, nameFilter, priceMin, priceMax, deliverySel, durationSel, sortBy]);
+  }, [products, kindTab, nameFilter, priceMin, priceMax, deliverySel, durationSel, sortBy, shopAll]);
 
   const filtersActive =
     nameFilter.trim() !== "" || priceMin !== "" || priceMax !== "" || deliverySel.length > 0 || durationSel !== null;
@@ -573,7 +589,7 @@ export function MainContent({
   // filters that excluded everything.
   const emptyMessage =
     products.length === 0
-      ? `No offers are listed under ${selectedCategory} yet. Try another category from the storefront.`
+      ? `No offers are listed under ${catalogTitle} yet. Try another category from the storefront.`
       : filtersActive
         ? "No offers match the current filters. Clear them to see everything in this category."
         : kindTab === "subscriptions"
@@ -670,12 +686,12 @@ export function MainContent({
       </AnimatePresence>
 
       {/* Category pills — home view navigation (real categories). */}
-      {!searchQuery && selectedCategory === 'All' && (
+      {!searchQuery && !inCatalog && (
         <div className="mb-8" style={{ order: 0 }}>{categoryPills}</div>
       )}
 
       {/* Featured List — homepage section (CMS: visibility, title, order) */}
-      {!searchQuery && selectedCategory === 'All' && sections.featured.enabled && (
+      {!searchQuery && !inCatalog && sections.featured.enabled && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -698,7 +714,7 @@ export function MainContent({
       )}
 
       {/* Trending Products — homepage section (CMS: visibility, title, order) */}
-      {!searchQuery && selectedCategory === 'All' && sections.trending.enabled && (
+      {!searchQuery && !inCatalog && sections.trending.enabled && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -722,13 +738,13 @@ export function MainContent({
           'All' view this card is the CMS "categories" homepage section
           (toggleable + orderable); in a category view it is the product
           listing itself and always renders. */}
-      {!searchQuery && (selectedCategory !== 'All' || sections.categories.enabled) && (
+      {!searchQuery && (inCatalog || sections.categories.enabled) && (
         <div className="bg-white rounded-[1.75rem] border border-slate-900/[0.07] p-4 sm:p-6 lg:p-8 mb-12 relative shadow-panel" style={{ order: orderOf("categories") }}>
           {/* (The decorative blur blob that used to sit here is gone:
               the panel no longer clips overflow, which the category
               view's sticky toolbar requires to stick.) */}
-          
-          {selectedCategory === 'All' ? (
+
+          {!inCatalog ? (
             <>
                 <div className="flex items-end justify-between gap-3 mb-6">
                     <h2 className="text-[20px] leading-[26px] font-bold text-ink tracking-tight"><SplitTitle title={sections.categories.title} accentClassName="text-primary-600" /></h2>
@@ -821,16 +837,28 @@ export function MainContent({
                     category's REAL aggregate rating, and the one-line
                     escrow note — trust stated where the buying starts. */}
                 <div>
-                    <button
-                        onClick={() => handleCategoryClick('All')}
-                        className="min-h-[44px] -mt-2 text-xs font-bold text-slate-400 hover:text-primary-600 flex items-center gap-2 uppercase tracking-widest transition-colors group"
-                    >
-                        <div className="p-1.5 bg-slate-100 rounded-lg group-hover:bg-primary-50 transition-colors">
-                            <TrendingUp className="w-3.5 h-3.5 rotate-[-90deg]" />
-                        </div>
-                        Back to Store
-                    </button>
-                    <h1 className="text-2xl sm:text-[1.7rem] font-display font-extrabold text-ink tracking-tight leading-tight">{selectedCategory}</h1>
+                    {shopAll ? (
+                        <Link
+                            href="/"
+                            className="min-h-[44px] -mt-2 text-xs font-bold text-slate-400 hover:text-primary-600 flex items-center gap-2 uppercase tracking-widest transition-colors group"
+                        >
+                            <div className="p-1.5 bg-slate-100 rounded-lg group-hover:bg-primary-50 transition-colors">
+                                <TrendingUp className="w-3.5 h-3.5 rotate-[-90deg]" />
+                            </div>
+                            Back to Home
+                        </Link>
+                    ) : (
+                        <button
+                            onClick={() => handleCategoryClick('All')}
+                            className="min-h-[44px] -mt-2 text-xs font-bold text-slate-400 hover:text-primary-600 flex items-center gap-2 uppercase tracking-widest transition-colors group"
+                        >
+                            <div className="p-1.5 bg-slate-100 rounded-lg group-hover:bg-primary-50 transition-colors">
+                                <TrendingUp className="w-3.5 h-3.5 rotate-[-90deg]" />
+                            </div>
+                            Back to Store
+                        </button>
+                    )}
+                    <h1 className="text-2xl sm:text-[1.7rem] font-display font-extrabold text-ink tracking-tight leading-tight">{catalogTitle}</h1>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] font-semibold text-mist">
                         <span className="tabular-nums">{products.length} {products.length === 1 ? "product" : "products"}</span>
                         {categoryRating && (
@@ -1022,7 +1050,10 @@ export function MainContent({
                         whose second tab clipped off the phone screen —
                         "SUBS…" — and read as broken). Both options now
                         fit side by side at 360px; the active pill is a
-                        raised white thumb on a slate track. */}
+                        raised white thumb on a slate track. Hidden in
+                        the Shop page's full-catalog view, which lists
+                        every product without the split. */}
+                    {!shopAll && (
                     <div className="flex p-1 gap-1 mb-8 bg-primary-50/80 shadow-[inset_0_1px_3px_rgba(13,34,24,0.06)] border border-primary-100 rounded-2xl overflow-x-auto scrollbar-hide">
                          <button
                             type="button"
@@ -1049,6 +1080,7 @@ export function MainContent({
                             Subscriptions
                          </button>
                     </div>
+                    )}
 
                     {visibleProducts.length === 0 ? (
                         <div className="bg-white rounded-[1.75rem] border border-slate-900/[0.07] shadow-card p-16 text-center flex flex-col items-center">

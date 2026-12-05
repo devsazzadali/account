@@ -12,9 +12,16 @@ import type { HomeData, StorefrontSettings } from "../lib/store-types";
 export function StorePage({
   initialData,
   cms,
+  shopMode = false,
 }: {
   initialData?: HomeData;
   cms: StorefrontSettings;
+  /** Shop mode (the /product route): the page IS the catalog — the
+   *  full product listing in MainContent's catalog view, with the
+   *  hero condensed to the slim brand band and no home-only sections
+   *  (store-profile band, featured/trending rails). Category pills
+   *  inside the catalog still switch categories in place. */
+  shopMode?: boolean;
 }) {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const { searchQuery } = useSearch();
@@ -40,7 +47,7 @@ export function StorePage({
           Full hero on the store home; a slim brand band while browsing
           a category or search results, so offers lead on phones. */}
       {cms.hero.enabled && (
-        <Banner hero={cms.hero} compact={selectedCategory !== "All" || !!searchQuery} topSearches={topSearches} />
+        <Banner hero={cms.hero} compact={shopMode || selectedCategory !== "All" || !!searchQuery} topSearches={topSearches} />
       )}
 
       {/* Shown only while the admin has the store hidden (Hide Shop) */}
@@ -60,12 +67,13 @@ export function StorePage({
             initialReviews={initialData?.reviews}
             sections={cms.sections}
             sectionOrder={cms.sectionOrder}
+            forceCatalog={shopMode}
           />
         </div>
 
         {/* Store profile band — Home (All Categories) only, same real
             /api/store/stats content as before, laid out as a row. */}
-        {selectedCategory === 'All' && !searchQuery && (
+        {!shopMode && selectedCategory === 'All' && !searchQuery && (
           <div className="pb-12">
             <Sidebar
               band
