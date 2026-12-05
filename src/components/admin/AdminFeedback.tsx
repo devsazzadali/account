@@ -135,17 +135,17 @@ export function AdminFeedback() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="px-3 sm:px-6 py-3">Window</th><th className="px-2 sm:px-3 py-3">Positive</th><th className="px-2 sm:px-3 py-3">Neutral</th><th className="px-2 sm:px-3 py-3">Negative</th><th className="px-2 sm:px-3 py-3">Summary</th>
+                    <th className="px-2 sm:px-6 py-3">Window</th><th className="px-1.5 sm:px-3 py-3">Positive</th><th className="px-1.5 sm:px-3 py-3">Neutral</th><th className="px-1.5 sm:px-3 py-3">Negative</th><th className="px-1.5 sm:px-3 py-3">Summary</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {([["Last 7 days", matrix["7d"]], ["Last 30 days", matrix["30d"]], ["All time", matrix.all]] as const).map(([label, w]) => (
                     <tr key={label}>
-                      <td className="px-3 sm:px-6 py-3.5 font-bold text-slate-700">{label}</td>
-                      <td className="px-2 sm:px-3 py-3.5 font-bold text-emerald-600">{w.positive}</td>
-                      <td className="px-2 sm:px-3 py-3.5 font-bold text-slate-500">{w.neutral}</td>
-                      <td className="px-2 sm:px-3 py-3.5 font-bold text-red-500">{w.negative}</td>
-                      <td className="px-2 sm:px-3 py-3.5 font-bold text-slate-500 leading-snug">{positivePct(w)}</td>
+                      <td className="px-2 sm:px-6 py-3.5 font-bold text-slate-700">{label}</td>
+                      <td className="px-1.5 sm:px-3 py-3.5 font-bold text-emerald-600">{w.positive}</td>
+                      <td className="px-1.5 sm:px-3 py-3.5 font-bold text-slate-500">{w.neutral}</td>
+                      <td className="px-1.5 sm:px-3 py-3.5 font-bold text-red-500">{w.negative}</td>
+                      <td className="px-1.5 sm:px-3 py-3.5 font-bold text-slate-500 leading-snug">{positivePct(w)}</td>
                     </tr>
                   ))}
                 </tbody>
