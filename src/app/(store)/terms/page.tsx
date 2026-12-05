@@ -28,14 +28,14 @@ export default function TermsPage() {
         {
           heading: "3. Orders and payment",
           body: [
-            "An order is created in an unpaid state and is paid from your store wallet balance. Wallet balances are funded by manual transfers — bank transfer, Wise or Payoneer — which you report on the wallet page and the store verifies before crediting your balance, and by refunds. We do not take card payments. An order with no confirmed payment is never marked as paid.",
+            "An order is created in an unpaid state and is paid from your store wallet balance. Wallet balances are funded by transfers — bank transfer, Wise or Payoneer — which you report on the wallet page and the store verifies before crediting your balance, and by refunds. We do not take card payments. An order with no confirmed payment is never marked as paid.",
             "Attempting to pay with a payment method that is not yours, or otherwise defrauding the payment process, may lead to cancellation of the order and suspension of the account.",
           ],
         },
         {
           heading: "4. Delivery",
           body: [
-            "Delivery is made into the Credential Vault on your order page. Delivery is manual: after your payment is verified, the store prepares and delivers your credentials within the delivery time shown on the product page. Delivery is deemed made when the credentials are visible in your vault.",
+            "Delivery is made into the Credential Vault on your order page. After your payment is verified, the store prepares and delivers your credentials within the delivery time shown on the product page. Delivery is deemed made when the credentials are visible in your vault.",
           ],
         },
         {

@@ -250,10 +250,10 @@ export interface ManualMethod {
 }
 
 export const DEFAULT_MANUAL_INSTRUCTIONS =
-  "This store accepts manual payments in USD. To add money to your wallet:\n" +
+  "This store accepts payments in USD. To add money to your wallet:\n" +
   "1. Send the amount using one of the payment methods below.\n" +
-  "2. Submit the claim form on this page with the method, the amount and your transfer reference (transaction ID).\n" +
-  "3. Our team verifies the payment and credits your wallet — you will see the credit in your wallet ledger below. Verification is manual, so please allow some time for it to appear.";
+  "2. Submit the claim form on this page with the method, the amount and your transfer reference (transaction ID) — or attach a screenshot of your payment instead.\n" +
+  "3. Our team verifies the payment and credits your wallet — you will see the credit in your wallet ledger below. Please allow some time for the verification to appear.";
 
 export const DEFAULT_MANUAL_METHODS: ManualMethod[] = [
   {

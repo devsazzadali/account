@@ -387,6 +387,7 @@ model PaymentRequest {
   amount       Decimal   @db.Decimal(12, 2)
   trxId        String    @map("trx_id")
   senderNumber String?   @map("sender_number")
+  proofUrl     String?   @map("proof_url")
   status       String    @default("pending") // pending | approved | rejected
   adminNote    String?   @map("admin_note")
   createdAt    DateTime  @default(now()) @map("created_at")

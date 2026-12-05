@@ -440,7 +440,7 @@ export function UserSettings({ onNavigate }: { onNavigate?: (tab: string) => voi
                                 <Wallet size={40} className="text-slate-300" />
                             </div>
                             <h3 className="text-2xl font-black text-slate-900 mb-3">Billing &amp; Payments</h3>
-                            <p className="text-slate-500 max-w-sm mx-auto mb-10 font-medium leading-relaxed">Payments are manual: you top up your store wallet by bank transfer, Wise or Payoneer, submit your transfer reference, and the balance is credited once the store verifies it. Your wallet balance, top-up claims and ledger live in the Wallet panel.</p>
+                            <p className="text-slate-500 max-w-sm mx-auto mb-10 font-medium leading-relaxed">You top up your store wallet using one of the payment methods on the wallet page, submit your transfer reference or a screenshot of your payment, and the balance is credited once the store verifies it. Your wallet balance, top-up claims and ledger live in the Wallet panel.</p>
                             <button onClick={handleOpenWallet} className="px-10 py-5 bg-primary-600 text-white rounded-[2rem] font-black text-[13px] uppercase tracking-widest hover:opacity-90 transition-all shadow-2xl">Open My Wallet</button>
                         </motion.div>
                     )}

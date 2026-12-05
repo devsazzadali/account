@@ -16,9 +16,11 @@ export interface DeliveryInfo {
   type: FulfilmentType;
   /** True only for instant (automatic) delivery. */
   auto: boolean;
-  /** Short badge word: "Instant" | "Manual" | "Service". */
+  /** Short badge word: "Instant" | "Order" | "Service". */
   short: string;
-  /** Badge label: "Instant Delivery" | "Manual Delivery" | "Service". */
+  /** Badge label: "Instant Delivery" | "Order Delivery" | "Service".
+   *  Buyer-facing wording never says "manual" (owner order 2026-12-05,
+   *  item 8a) — the fulfilment TYPE stays "manual" internally. */
   label: string;
   /** Product-page sentence under the price. */
   line: string;
@@ -63,21 +65,21 @@ const INFO: Record<FulfilmentType, DeliveryInfo> = {
   manual: {
     type: "manual",
     auto: false,
-    short: "Manual",
-    label: "Manual Delivery",
-    line: "Manual delivery — the store sends your credentials after payment is verified",
-    tabTitle: "Manual Delivery",
+    short: "Order",
+    label: "Order Delivery",
+    line: "Order delivery — the store sends your credentials after payment is verified",
+    tabTitle: "Order Delivery",
     tabCopy:
       "This item is delivered by the store, not automatically. After your payment is verified, the store prepares your credentials and places them in the Credential Vault on your order page — you'll get a notification when they're ready. " +
       ESCROW_TAIL,
     steps: [
       { label: "Payment Verified", sub: "By the store" },
-      { label: "Store Prepares", sub: "Manual delivery" },
+      { label: "Store Prepares", sub: "Order delivery" },
       { label: "Credentials Ready", sub: "In your vault" },
     ],
     checkoutPoints: [
       "Full account credentials (email + password) in your order vault",
-      "Manual delivery — the store sends your credentials after payment is verified",
+      "Order delivery — the store sends your credentials after payment is verified",
       "3-day escrow buyer protection after delivery",
       "Replacement or wallet refund if the credentials don't work",
     ],

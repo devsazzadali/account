@@ -67,6 +67,7 @@ export async function POST(req: Request) {
       // Accept the reference under any of the names clients have used.
       reference: body.reference ?? body.trx_id ?? body.trxId,
       note: body.note ?? body.sender_number ?? body.senderNumber,
+      proofUrl: body.proof_url ?? body.proofUrl,
     });
     return Response.json(
       {

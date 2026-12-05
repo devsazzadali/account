@@ -17,7 +17,7 @@ export default function PrivacyPage() {
           heading: "Data we collect",
           body: [
             "Account data: your name/username, email address, and a securely hashed password (or your identity-provider profile if you sign in with Google).",
-            "Order data: the products you order, amounts, payment status, delivery status, and any dispute you open. Orders are paid from your store wallet balance. Wallet top-ups are manual transfers (bank transfer, Wise or Payoneer): you send the transfer to the details shown on the wallet page and report its reference, and we record the method, amount and reference you report so the store can verify and credit it.",
+            "Order data: the products you order, amounts, payment status, delivery status, and any dispute you open. Orders are paid from your store wallet balance. Wallet top-ups are transfers (bank transfer, Wise or Payoneer): you send the transfer to the details shown on the wallet page and report its reference (or attach a screenshot of the payment), and we record the method, amount and reference you report so the store can verify and credit it.",
             "Wallet data: your balance and the ledger of credits and debits (top-ups, purchases, refunds, adjustments).",
             "Support data: messages you send us through the support chat or your dashboard.",
             "Technical data: the session cookie needed to keep you signed in, and standard request logs.",

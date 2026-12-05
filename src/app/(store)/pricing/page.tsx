@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Pricing",
   description:
-    "How pricing works at Account Store One: the product price plus one flat service fee, manual payment by bank transfer, Wise or Payoneer, and 3-day escrow buyer protection on every order.",
+    "How pricing works at Account Store One: the product price plus one flat service fee, payment by bank transfer, Wise or Payoneer, and 3-day escrow buyer protection on every order.",
 };
 
 export default async function PricingPage() {
@@ -72,7 +72,7 @@ export default async function PricingPage() {
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="bg-white rounded-[1.75rem] border border-slate-900/[0.07] shadow-card p-5">
               <Landmark className="text-primary-600 mb-3" size={20} />
-              <h3 className="text-sm font-bold text-slate-900 mb-1.5">1 · Send a manual payment</h3>
+              <h3 className="text-sm font-bold text-slate-900 mb-1.5">1 · Send a payment</h3>
               <p className="text-[13px] text-slate-500 leading-relaxed">
                 Top up your store wallet by Bank Transfer (USD), Wise or Payoneer, using the payment
                 details on the Wallet page. This is an international store — all prices are in USD,

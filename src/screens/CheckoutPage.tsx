@@ -232,7 +232,7 @@ export function CheckoutPage() {
     // tied to the signed-in account and credentials land in its vault.
     if (storeClosed) { toast.error("The store is temporarily closed and not accepting new orders"); return; }
     if (outOfStock) { toast.error("This product is out of stock"); return; }
-    if (!isFree && paymentMethod === "wallet" && !walletSufficient) { toast.error("Insufficient wallet balance — add money from your dashboard Wallet tab (manual transfer), then come back to pay"); return; }
+    if (!isFree && paymentMethod === "wallet" && !walletSufficient) { toast.error("Insufficient wallet balance — use Add Balance to top up your wallet, then come back to pay"); return; }
 
     setProcessing(true);
     try {
@@ -605,12 +605,20 @@ export function CheckoutPage() {
                           Your wallet balance is <span className="text-slate-900 font-black">${walletBalance.toFixed(2)}</span> — the full total will be debited and your order paid instantly.
                         </p>
                       ) : (
-                        <p className="text-xs font-bold text-red-500 leading-relaxed">
-                          Wallet balance ${walletBalance.toFixed(2)} is below the ${total.toFixed(2)} total. Add money first: open your{" "}
-                          <a href="/dashboard?tab=wallet" className="underline font-black">dashboard → Wallet → Add Money (Manual Transfer)</a>,
-                          send the amount by bank transfer, Wise or Payoneer, and submit your transfer reference. Your balance is
-                          credited once the store verifies the payment — then return here to pay.
-                        </p>
+                        <div className="space-y-3.5">
+                          <p className="text-xs font-bold text-red-500 leading-relaxed">
+                            Your wallet balance is ${walletBalance.toFixed(2)} — you need{" "}
+                            <span className="text-red-600 font-black">${(total - walletBalance).toFixed(2)} more</span> for this order.
+                            Add money using any payment method shown on the wallet page and submit your claim — once the
+                            store verifies it, your balance is credited and you can come straight back here to pay.
+                          </p>
+                          <a
+                            href={`/dashboard?tab=wallet&returnTo=${encodeURIComponent(`/checkout/${productId}?quantity=${qty}${variantLabel ? `&variant=${encodeURIComponent(variantLabel)}` : ""}`)}`}
+                            className="btn-primary inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest"
+                          >
+                            <Wallet size={14} /> Add Balance
+                          </a>
+                        </div>
                       )}
                     </div>
                   )}
@@ -722,6 +730,13 @@ export function CheckoutPage() {
                 >
                   {isFree ? <>Continue — Free Order <ChevronRight size={16} /></> : <>Continue to Payment <ChevronRight size={16} /></>}
                 </button>
+              ) : !isFree && walletBalance !== null && !walletSufficient ? (
+                <a
+                  href={`/dashboard?tab=wallet&returnTo=${encodeURIComponent(`/checkout/${productId}?quantity=${qty}${variantLabel ? `&variant=${encodeURIComponent(variantLabel)}` : ""}`)}`}
+                  className="btn-primary flex-1 h-12 rounded-2xl flex items-center justify-center gap-2 text-[12px] font-bold uppercase tracking-widest"
+                >
+                  <Wallet size={16} /> Add Balance
+                </a>
               ) : (
                 <button
                   disabled={processing}

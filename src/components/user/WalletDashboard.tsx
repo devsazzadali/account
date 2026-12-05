@@ -12,11 +12,13 @@
 // credited (exactly once, server-side compare-and-set). Refunds from
 // orders and disputes also land here as ledger credits.
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   Wallet, ArrowDownLeft, ArrowUpRight, Clock,
-  ShoppingBag, RefreshCw, DollarSign, Landmark, Loader2, Send, CheckCircle2, XCircle
+  ShoppingBag, RefreshCw, DollarSign, Landmark, Loader2, Send, CheckCircle2, XCircle,
+  ImagePlus, X, ArrowLeft
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 
@@ -51,6 +53,7 @@ interface Claim {
   method: string;
   amount: number;
   trx_id: string;
+  proof_url: string | null;
   status: string; // pending | approved | rejected
   admin_note: string | null;
   created_at: string;
@@ -84,6 +87,18 @@ export function WalletDashboard() {
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
+  // Proof screenshot (item 8b): uploaded through /api/upload (purpose
+  // "proofs") BEFORE the claim is submitted; the claim then carries
+  // the returned URL and the reference becomes optional.
+  const [proofUrl, setProofUrl] = useState("");
+  const [proofBusy, setProofBusy] = useState(false);
+  const proofInputRef = useRef<HTMLInputElement>(null);
+  // Item 8c: checkout sends buyers here with ?returnTo=/checkout/…
+  // (or an order page) — show the way back while that intent lasts.
+  const searchParams = useSearchParams();
+  const returnToRaw = searchParams.get("returnTo") || "";
+  const returnTo = /^\/(checkout|order)\//.test(returnToRaw) ? returnToRaw : "";
+  const returnLabel = returnTo.startsWith("/checkout/") ? "Back to checkout" : "Back to your order";
 
   async function fetchData() {
     setLoading(true);
@@ -133,19 +148,43 @@ export function WalletDashboard() {
   const methods: ManualMethod[] = manual?.methods || [];
   const selectedMethod = methods.find((m) => m.id === methodId) || methods[0];
 
+  async function uploadProof(file: File) {
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { toast.error("Attach a screenshot image (PNG, JPG, WEBP or GIF)"); return; }
+    if (file.size > 5 * 1024 * 1024) { toast.error("That image is larger than 5 MB"); return; }
+    setProofBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("purpose", "proofs");
+      const res = await fetch("/api/upload", { method: "POST", credentials: "same-origin", body: form });
+      const json = await res.json();
+      if (!res.ok || !json.url) throw new Error(json.error || "Upload failed");
+      setProofUrl(json.url);
+      toast.success("Screenshot attached");
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setProofBusy(false);
+    }
+  }
+
   async function submitClaim() {
     const amt = Number(amount);
     if (!selectedMethod) { toast.error("Choose a payment method"); return; }
     if (!amt || !Number.isFinite(amt) || amt <= 0) { toast.error("Enter the amount you sent (USD)"); return; }
     if (amt > 10000) { toast.error("Top-up claims are limited to $10,000 per claim"); return; }
-    if (reference.trim().length < 4) { toast.error("Enter the transfer reference / transaction ID"); return; }
+    // Either evidence works (item 8b): the transfer reference OR the
+    // payment screenshot — at least one is required, server-checked.
+    const ref = reference.trim();
+    if (ref && ref.length < 4) { toast.error("The transfer reference looks too short — check it, or attach a screenshot instead"); return; }
+    if (!ref && !proofUrl) { toast.error("Enter the transfer reference / transaction ID, or attach a screenshot of your payment"); return; }
     setClaimBusy(true);
     try {
       const res = await fetch("/api/wallet", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ method: selectedMethod.id, amount: amt, reference: reference.trim(), note: note.trim() || undefined }),
+        body: JSON.stringify({ method: selectedMethod.id, amount: amt, reference: ref || undefined, note: note.trim() || undefined, proofUrl: proofUrl || undefined }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Could not submit the claim");
@@ -153,6 +192,7 @@ export function WalletDashboard() {
       setAmount("");
       setReference("");
       setNote("");
+      setProofUrl("");
       await fetchData();
     } catch (err: any) {
       toast.error(err.message);
@@ -214,17 +254,24 @@ export function WalletDashboard() {
         </div>
       </div>
 
-      {/* Add money — manual transfer */}
+      {/* Add money */}
       <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card space-y-5">
-        <div className="flex items-center gap-2">
-          <Landmark size={16} className="text-primary-600" />
-          <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest">Add Money — Manual Transfer</h3>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Landmark size={16} className="text-primary-600" />
+            <h3 className="text-xs font-black text-slate-900 uppercase tracking-widest">Add Money</h3>
+          </div>
+          {returnTo && (
+            <a href={returnTo} className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-primary-700 hover:text-primary-800">
+              <ArrowLeft size={13} /> {returnLabel}
+            </a>
+          )}
         </div>
 
         {!manual ? (
           <p className="text-sm text-slate-400 font-medium">Loading payment methods…</p>
         ) : !manual.enabled ? (
-          <p className="text-sm text-slate-400 font-medium">Manual top-ups are currently unavailable. Please contact support for help adding money to your wallet. Refunds still credit here automatically.</p>
+          <p className="text-sm text-slate-400 font-medium">Top-ups are currently unavailable. Please contact support for help adding money to your wallet. Refunds still credit here automatically.</p>
         ) : (
           <>
             {manual.instructions && (
@@ -255,6 +302,41 @@ export function WalletDashboard() {
               <input value={reference} onChange={(e) => setReference(e.target.value)} type="text" maxLength={80} placeholder="Transfer reference / transaction ID" className="field rounded-2xl px-4 py-3 text-sm font-bold" />
             </div>
             <input value={note} onChange={(e) => setNote(e.target.value)} type="text" maxLength={300} placeholder="Note for the store (optional) — e.g. the name you sent from" className="field w-full rounded-2xl px-4 py-3 text-sm font-medium" />
+            {/* Proof screenshot (item 8b): either the reference above or
+                a screenshot of the payment proves the claim. */}
+            <div>
+              <input
+                ref={proofInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadProof(f); e.target.value = ""; }}
+              />
+              {proofUrl ? (
+                <div className="flex items-center gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={proofUrl} alt="Payment screenshot" className="w-12 h-12 rounded-xl object-cover border border-emerald-100" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-black text-emerald-800">Screenshot attached</p>
+                    <p className="text-[10px] text-emerald-600 font-medium">The store will verify your claim against this image.</p>
+                  </div>
+                  <button type="button" onClick={() => setProofUrl("")} className="p-2 rounded-xl text-emerald-700 hover:bg-emerald-100 transition-colors" aria-label="Remove screenshot">
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={proofBusy}
+                  onClick={() => proofInputRef.current?.click()}
+                  className="w-full flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-3.5 text-[11px] font-black uppercase tracking-widest text-slate-500 hover:border-primary-400 hover:text-primary-700 transition-colors disabled:opacity-50"
+                >
+                  {proofBusy ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
+                  {proofBusy ? "Uploading…" : "Attach a screenshot of your payment (optional)"}
+                </button>
+              )}
+              <p className="mt-2 text-[10px] text-slate-400 font-medium">Add your transfer reference above, or attach the screenshot — either one works.</p>
+            </div>
             <button disabled={claimBusy} onClick={submitClaim} className="btn-primary w-full sm:w-auto px-6 py-3.5 rounded-2xl text-[11px] font-black uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2">
               {claimBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Submit Claim for Verification
             </button>
@@ -267,11 +349,17 @@ export function WalletDashboard() {
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Your top-up claims</p>
             {claims.slice(0, 10).map((c) => (
               <div key={c.id} className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 border ${c.status === "pending" ? "bg-amber-50 border-amber-100" : c.status === "approved" ? "bg-emerald-50 border-emerald-100" : "bg-red-50 border-red-100"}`}>
-                <div className="min-w-0">
-                  <span className={`text-xs font-bold ${c.status === "pending" ? "text-amber-800" : c.status === "approved" ? "text-emerald-800" : "text-red-700"}`}>
-                    ${Number(c.amount).toFixed(2)} · {c.method}
-                  </span>
-                  <span className="block text-[10px] text-slate-400 font-medium truncate">Ref {c.trx_id} · {timeAgo(c.created_at)}{c.status === "rejected" && c.admin_note ? ` · Store note: ${c.admin_note}` : ""}</span>
+                <div className="min-w-0 flex items-center gap-3">
+                  {c.proof_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={c.proof_url} alt="Payment screenshot" className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <span className={`text-xs font-bold ${c.status === "pending" ? "text-amber-800" : c.status === "approved" ? "text-emerald-800" : "text-red-700"}`}>
+                      ${Number(c.amount).toFixed(2)} · {c.method}
+                    </span>
+                    <span className="block text-[10px] text-slate-400 font-medium truncate">{c.trx_id.startsWith("PROOF-") ? "Screenshot proof" : `Ref ${c.trx_id}`} · {timeAgo(c.created_at)}{c.status === "rejected" && c.admin_note ? ` · Store note: ${c.admin_note}` : ""}</span>
+                  </div>
                 </div>
                 {c.status === "pending" && <span className="text-[9px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 shrink-0"><Clock size={11} /> Awaiting verification</span>}
                 {c.status === "approved" && <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 flex items-center gap-1.5 shrink-0"><CheckCircle2 size={11} /> Credited</span>}

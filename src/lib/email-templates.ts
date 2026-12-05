@@ -221,14 +221,14 @@ export function paymentConfirmedEmail(identity: StoreIdentity, o: OrderMailConte
 export function processingStartedEmail(identity: StoreIdentity, o: OrderMailContext): RenderedEmail {
   const ref = orderRef(o.id);
   const bodyHtml = `<p>Your order <strong>${esc(ref)}</strong> is now being prepared.</p>
-    <p>The seller has started working on your delivery. You'll get another email the moment it's delivered — for instant products this is usually quick; services and manual deliveries follow the delivery time shown on the product page.</p>`;
+    <p>The seller has started working on your delivery. You'll get another email the moment it's delivered — for instant products this is usually quick; services and order deliveries follow the delivery time shown on the product page.</p>`;
   const { html, text } = renderLayout(identity, {
     kicker: "Processing started",
     heading: "Your order is being prepared",
     bodyHtml,
     bodyText: [
       `Your order ${ref} is now being prepared.`,
-      "The seller has started working on your delivery. You'll get another email the moment it's delivered — for instant products this is usually quick; services and manual deliveries follow the delivery time shown on the product page.",
+      "The seller has started working on your delivery. You'll get another email the moment it's delivered — for instant products this is usually quick; services and order deliveries follow the delivery time shown on the product page.",
     ],
     details: orderDetails(o, [["Status", "Preparing"]]),
     ctaLabel: "Track your order",

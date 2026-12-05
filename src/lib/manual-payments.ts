@@ -48,11 +48,11 @@ function cleanText(v: unknown, max: number): string {
  */
 export async function createTopupClaim(
   userId: string,
-  input: { method?: unknown; amount?: unknown; reference?: unknown; note?: unknown },
+  input: { method?: unknown; amount?: unknown; reference?: unknown; note?: unknown; proofUrl?: unknown },
 ) {
   const config = await getManualPaymentConfig();
   if (!config.enabled) {
-    throw new PaymentClaimError("Manual top-ups are currently unavailable. Please contact support.", 403);
+    throw new PaymentClaimError("Top-ups are currently unavailable. Please contact support.", 403);
   }
 
   // The method must be one the admin actually configured — the stored
@@ -75,23 +75,58 @@ export async function createTopupClaim(
     throw new PaymentClaimError("Enter the amount you sent, in USD.", 422);
   }
 
+  // Proof screenshot (item 8b, 2026-12-05): the buyer may attach a
+  // payment screenshot INSTEAD OF (or as well as) the text reference.
+  // The URL must point at an upload the buyer themselves made through
+  // /api/upload (purpose "proofs") and the stored bytes must be an
+  // image — a claim can never reference someone else's file or a
+  // non-image payload.
+  let proofUrl: string | null = null;
+  let proofUploadId: string | null = null;
+  const rawProof = typeof input.proofUrl === "string" ? input.proofUrl.trim() : "";
+  if (rawProof) {
+    const m = rawProof.match(/^\/api\/uploads\/([0-9a-fA-F-]{36})$/);
+    if (!m) {
+      throw new PaymentClaimError("That proof image link is not valid. Please attach the screenshot again.", 422);
+    }
+    const upload = await prisma.upload.findUnique({
+      where: { id: m[1] },
+      select: { id: true, ownerId: true, mime: true },
+    });
+    if (!upload || upload.ownerId !== userId || !upload.mime.startsWith("image/")) {
+      throw new PaymentClaimError("That proof image could not be verified. Please attach the screenshot again.", 422);
+    }
+    proofUrl = rawProof;
+    proofUploadId = upload.id;
+  }
+
   const reference = cleanText(input.reference, 80);
-  if (reference.length < 4) {
-    throw new PaymentClaimError("Enter the transfer reference / transaction ID from your payment (at least 4 characters).", 422);
+  if (reference && reference.length < 4) {
+    throw new PaymentClaimError("The transfer reference looks too short (at least 4 characters) — check it, or attach a screenshot of your payment instead.", 422);
+  }
+  if (!reference && !proofUrl) {
+    throw new PaymentClaimError("Add your transfer reference / transaction ID, or attach a screenshot of your payment.", 422);
   }
   const note = cleanText(input.note, 300);
+  // trx_id is NOT NULL and carries the live (method, trx_id) uniqueness
+  // rule, so a proof-only claim stores a per-upload placeholder —
+  // unique by construction, and the admin queue shows the screenshot
+  // itself as the claim's evidence.
+  const storedReference = reference || `PROOF-${proofUploadId}`;
 
   try {
     const claim = await prisma.$transaction(async (tx) => {
-      const duplicate = await tx.paymentRequest.findFirst({
-        where: { method: method.label, trxId: reference, status: { not: "rejected" } },
-        select: { id: true },
-      });
-      if (duplicate) {
-        throw new PaymentClaimError(
-          "A claim with this reference has already been submitted for this method. If you made a different payment, check the reference and try again.",
-          409,
-        );
+      if (reference) {
+        const duplicate = await tx.paymentRequest.findFirst({
+          where: { method: method.label, trxId: reference, status: { not: "rejected" } },
+          select: { id: true },
+        });
+        if (duplicate) {
+          throw new PaymentClaimError(
+            "A claim with this reference has already been submitted for this method. If you made a different payment, check the reference and try again.",
+            409,
+          );
+        }
       }
       return tx.paymentRequest.create({
         data: {
@@ -99,14 +134,37 @@ export async function createTopupClaim(
           purpose: "topup",
           method: method.label,
           amount,
-          trxId: reference,
+          trxId: storedReference,
           // The schema's only buyer free-text column; the admin queue
           // labels it "Sender / note".
           senderNumber: note || null,
+          proofUrl,
           status: "pending",
         },
       });
     });
+
+    // Item 6b (2026-12-05): a submitted claim must reach the admins —
+    // until now it only existed inside the Payment Verification queue,
+    // so nobody knew to look. One bell notification per FULL admin
+    // (moderators excluded, mirroring the support-message pattern in
+    // /api/db/[table]). Best-effort: a notification failure never
+    // fails the claim itself.
+    try {
+      const admins = await prisma.profile.findMany({ where: { role: "admin" }, select: { id: true } });
+      const evidence = reference ? `Reference: ${reference}` : "Screenshot proof attached";
+      for (const a of admins) {
+        await prisma.notification.create({
+          data: {
+            userId: a.id,
+            title: "New top-up claim",
+            message: `$${amount.toFixed(2)} via ${method.label} — ${evidence}. Review it in Payment Verification.`,
+            type: "payment",
+          },
+        });
+      }
+    } catch { /* notification is best-effort */ }
+
     return claim;
   } catch (err) {
     if (err instanceof PaymentClaimError) throw err;

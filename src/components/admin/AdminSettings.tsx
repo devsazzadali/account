@@ -302,7 +302,7 @@ export function AdminSettings() {
                   value={settings.manual_instructions || ""}
                   onChange={(e) => set("manual_instructions", e.target.value)}
                   rows={5}
-                  placeholder={"This store accepts manual payments in USD. To add money to your wallet:\n1. Send the amount using one of the payment methods below.\n2. Submit the claim form with the method, amount and your transfer reference.\n3. Our team verifies the payment and credits your wallet."}
+                  placeholder={"This store accepts payments in USD. To add money to your wallet:\n1. Send the amount using one of the payment methods below.\n2. Submit the claim form with the method, amount and your transfer reference — or attach a screenshot of your payment.\n3. Our team verifies the payment and credits your wallet."}
                   className={`${inputCls} resize-none`}
                 />
               </Field>
@@ -330,7 +330,7 @@ export function AdminSettings() {
                       value={m.details}
                       onChange={(e) => setManualMethods((list) => list.map((x, xi) => xi === i ? { ...x, details: e.target.value } : x))}
                       rows={3}
-                      placeholder={"Payment details buyers send to — e.g.\nBank: …  Account name: …  Account number: …  SWIFT/BIC: …"}
+                      placeholder={"Payment details buyers send to — free text, e.g.\nBank: …  Account name: …  Account number: …  SWIFT/BIC: …\nor a Binance / crypto address: …"}
                       className={`${inputCls} resize-none`}
                     />
                     <input

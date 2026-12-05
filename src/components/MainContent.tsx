@@ -273,7 +273,7 @@ function durationMonths(title: string): number | null {
  *  old decorative "Account Type" list, which mapped to no data at all. */
 const DELIVERY_TYPES = [
   { id: "instant", label: "Instant Delivery" },
-  { id: "manual", label: "Manual Delivery" },
+  { id: "manual", label: "Order Delivery" },
   { id: "service", label: "Service" },
 ] as const;
 

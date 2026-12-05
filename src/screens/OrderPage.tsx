@@ -356,12 +356,20 @@ export function OrderPage() {
                 to the manual top-up claim flow — no card/Stripe path
                 is offered on buyer surfaces. */}
             {walletBalance !== null && walletBalance < Number(order.total_price) && (
-              <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                This order is paid from your store wallet. Your balance is ${walletBalance.toFixed(2)} — add money first: open your{" "}
-                <Link href="/dashboard?tab=wallet" className="underline font-bold text-primary-700">dashboard → Wallet → Add Money — Manual Transfer</Link>,
-                send the amount by bank transfer, Wise or Payoneer, and submit your transfer reference. Your balance is
-                credited once the store verifies the payment — then return here to pay.
-              </p>
+              <div className="space-y-3">
+                <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                  This order is paid from your store wallet. Your balance is ${walletBalance.toFixed(2)} — you need{" "}
+                  <span className="font-black text-slate-900">${(Number(order.total_price) - walletBalance).toFixed(2)} more</span> to pay for this order.
+                  Add money using any payment method shown on the wallet page and submit your claim — your balance is
+                  credited once the store verifies the payment, then come back here to pay.
+                </p>
+                <Link
+                  href={`/dashboard?tab=wallet&returnTo=${encodeURIComponent(`/order/${order.id}`)}`}
+                  className="btn-primary inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-[11px] font-black uppercase tracking-widest"
+                >
+                  <Wallet size={14} /> Add Balance
+                </Link>
+              </div>
             )}
             {walletBalance !== null && walletBalance >= Number(order.total_price) && (
               <button
