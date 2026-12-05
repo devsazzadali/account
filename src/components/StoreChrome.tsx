@@ -78,7 +78,15 @@ function MobileTabBar() {
   // derive ONE active tab for the whole bar.
   const [search, setSearch] = React.useState("");
   React.useEffect(() => {
-    setSearch(window.location.search);
+    const sync = () => setSearch(window.location.search);
+    sync();
+    // The dashboard's own sidebar switches panels via
+    // history.replaceState (no navigation), which neither the
+    // pathname dependency nor a bar tap observes — the dashboard
+    // announces those switches so the highlighted tab stays truthful
+    // (nav audit 2026-12-05).
+    window.addEventListener("aso:dashboard-tab", sync);
+    return () => window.removeEventListener("aso:dashboard-tab", sync);
   }, [pathname]);
 
   // Product and checkout pages own the bottom of the screen with their

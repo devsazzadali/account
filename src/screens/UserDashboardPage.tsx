@@ -63,6 +63,9 @@ export function UserDashboardPage() {
     setActiveTab(next);
     const url = next === "dashboard" ? "/dashboard" : `/dashboard?tab=${next}`;
     window.history.replaceState(null, "", url);
+    // replaceState fires no navigation event — tell the mobile tab
+    // bar the query changed so its active highlight follows the panel.
+    window.dispatchEvent(new Event("aso:dashboard-tab"));
   }
 
   useEffect(() => {
