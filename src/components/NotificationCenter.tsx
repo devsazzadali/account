@@ -55,7 +55,7 @@ export function NotificationCenter({ notifications, unreadCount, onMarkAllRead, 
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 400, damping: 30 }}
-              className="absolute right-0 top-full mt-3 w-[min(24rem,calc(100vw-2rem))] bg-white rounded-3xl border border-slate-900/[0.07] shadow-popover z-50 overflow-hidden"
+              className="absolute right-0 top-full mt-3 w-[min(24rem,calc(100vw-2rem))] max-md:fixed max-md:left-4 max-md:right-4 max-md:top-[4.5rem] max-md:mt-0 max-md:w-auto bg-white rounded-3xl border border-slate-900/[0.07] shadow-popover z-50 overflow-hidden"
             >
               {/* Header */}
               <div className="flex items-center justify-between p-5 border-b border-slate-100">
