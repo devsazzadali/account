@@ -89,7 +89,11 @@ export default async function ProductPage({ params }: Props) {
   // Related items (premium redesign 2026-12-05): same-category
   // products from the home data set, best sellers first, self
   // excluded — real catalog data only, capped at one rail of 8.
-  const home = await getHomeData(60);
+  // The data set must cover the WHOLE catalog (same 500 cap as the
+  // home/shop pages): at 60, any product whose category-mates rank
+  // below #60 in display order silently got an empty rail (nav audit
+  // 2026-12-05 — ZEVO IPTV's siblings rank 186–189 of 189).
+  const home = await getHomeData(500);
   const related = home.products
     .filter((p) => p.id !== product.id && p.category === product.category)
     .sort((a, b) => b.salesCount - a.salesCount)

@@ -607,7 +607,7 @@ export function CheckoutPage() {
                       ) : (
                         <p className="text-xs font-bold text-red-500 leading-relaxed">
                           Wallet balance ${walletBalance.toFixed(2)} is below the ${total.toFixed(2)} total. Add money first: open your{" "}
-                          <a href="/dashboard" className="underline font-black">dashboard → Wallet → Add Money (Manual Transfer)</a>,
+                          <a href="/dashboard?tab=wallet" className="underline font-black">dashboard → Wallet → Add Money (Manual Transfer)</a>,
                           send the amount by bank transfer, Wise or Payoneer, and submit your transfer reference. Your balance is
                           credited once the store verifies the payment — then return here to pay.
                         </p>
