@@ -129,7 +129,12 @@ export function CheckoutPage() {
   // the server recomputes from the setting when the order is created.
   const serviceFee = Number(payConfig?.service_fee ?? 0);
   // Variant + min-quantity rules (P2) mirror the server's pricing.
-  const activeVariant = (product?.variants || []).find((v) => v.label === variantLabel) || null;
+  // The catalog stores some products' variants as a JSON *string*
+  // ("[]") rather than an array — assuming an array here crashed the
+  // whole checkout into the error boundary (found in the WS4 mobile
+  // audit, 2026-12-05). Coerce exactly like AdminProducts does.
+  const variantList = Array.isArray(product?.variants) ? product.variants : [];
+  const activeVariant = variantList.find((v) => v.label === variantLabel) || null;
   const unitPrice = (product?.price || 0) + (activeVariant ? Number(activeVariant.priceDelta) || 0 : 0);
   const minQty = Math.max(1, product?.min_quantity || 1);
   const qty = Math.max(minQty, qtyParam);

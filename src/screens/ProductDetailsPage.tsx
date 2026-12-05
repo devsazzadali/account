@@ -171,7 +171,7 @@ export function ProductDetailsPage({
   // Variants / quantity rules (P2): the selected variant adjusts the
   // unit price and may cap stock; quantity never goes below the
   // product's minimum order quantity.
-  const variants = product?.variants || [];
+  const variants = Array.isArray(product?.variants) ? product.variants : [];
   const activeVariant = variants.find((v) => v.label === variantLabel) || variants[0] || null;
   const unitPrice = (product?.price || 0) + (activeVariant ? Number(activeVariant.priceDelta) || 0 : 0);
   const minQty = Math.max(1, product?.minQuantity || 1);
