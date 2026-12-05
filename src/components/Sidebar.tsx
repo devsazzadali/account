@@ -20,6 +20,7 @@ interface StoreStats {
   average_rating: number | null;
   positive_pct: number | null;
   completed_orders: number;
+  completion_rate_90d: number | null;
   dispute_rate_90d: number | null;
 }
 
@@ -115,6 +116,18 @@ export function Sidebar({
             <span className="text-slate-900 font-semibold tabular-nums">{stats.completed_orders}</span>
           </div>
           <div className="flex justify-between items-baseline">
+            {/* Z2U parity: completion % — the figure Z2U's shop
+                header leads with — over the same 90-day window as
+                the dispute rate below it. */}
+            <span className="text-slate-500">
+              Completion rate
+              <span className="block text-[10px] text-slate-400 uppercase tracking-wider mt-0.5">last 90 days</span>
+            </span>
+            <span className="text-slate-900 font-semibold tabular-nums">
+              {stats.completion_rate_90d === null || stats.completion_rate_90d === undefined ? "—" : `${stats.completion_rate_90d}%`}
+            </span>
+          </div>
+          <div className="flex justify-between items-baseline">
             {/* The "(last 90 days)" qualifier used to dangle on its own
                 line under this row, breaking the stat rhythm — it now
                 rides quietly under the label it belongs to. */}
@@ -173,7 +186,7 @@ export function Sidebar({
           </div>
           <div>
             <div className="text-sm font-medium text-slate-900">Escrow-held payments</div>
-            <div className="text-xs text-primary-600 font-bold uppercase tracking-wider">Released 48 hours after delivery</div>
+            <div className="text-xs text-primary-600 font-bold uppercase tracking-wider">Released 3 days after delivery</div>
           </div>
         </div>
       </div>

@@ -48,10 +48,14 @@ export function SellerTrustCard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
+        {/* Z2U parity: the pair Z2U's shop header leads with —
+            completion % and dispute rate, both over the last 90
+            days, computed from real orders by /api/store/stats. */}
+        <StatPill icon={<BadgeCheck size={13} />} label="Completion 90d" value={stats?.completion_rate_90d === null || stats?.completion_rate_90d === undefined ? "—" : `${stats.completion_rate_90d}%`} color="emerald" />
+        <StatPill icon={<AlertTriangle size={13} />} label="Disputes 90d" value={stats?.dispute_rate_90d === null || stats?.dispute_rate_90d === undefined ? "—" : `${stats.dispute_rate_90d}%`} color="slate" />
         <StatPill icon={<TrendingUp size={13} />} label="Orders Done" value={stats ? String(stats.completed_orders ?? 0) : "—"} color="blue" />
         <StatPill icon={<Star size={13} />} label="Reviews" value={stats ? String(stats.total_reviews ?? 0) : "—"} color="emerald" />
-        <StatPill icon={<AlertTriangle size={13} />} label="Disputes 90d" value={stats?.dispute_rate_90d === null || stats?.dispute_rate_90d === undefined ? "—" : `${stats.dispute_rate_90d}%`} color="slate" />
       </div>
 
       {ratingPct !== null && (

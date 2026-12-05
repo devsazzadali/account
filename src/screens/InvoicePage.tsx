@@ -185,7 +185,7 @@ export function InvoicePage() {
             <p>
               Order status: {order.status}.
               {order.delivered_at ? ` Delivered ${new Date(order.delivered_at).toLocaleString()}.` : ""}
-              {" "}Payment is held in escrow and released on your confirmation or 48 hours after delivery.
+              {" "}Payment is held in escrow and released on your confirmation or 3 days after delivery.
               {supportEmail
                 ? <> Questions? Reply in your order messages or contact {supportEmail}.</>
                 : <> Questions? Reply in your order messages — open Messages in your dashboard and the store team will answer there.</>}

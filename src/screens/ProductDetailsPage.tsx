@@ -303,7 +303,7 @@ export function ProductDetailsPage({
                         <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center shrink-0 mt-0.5"><Check size={13} strokeWidth={3} /></span>
                         <span>
                             <span className="block text-sm font-bold text-slate-900">Escrow Protected</span>
-                            <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">Your payment is held in escrow and released 48 hours after delivery — or earlier when you confirm receipt</span>
+                            <span className="block text-[13px] text-slate-500 leading-snug mt-0.5">Your payment is held in escrow and released 3 days after delivery — or earlier when you confirm receipt</span>
                         </span>
                     </li>
                     {etaLine(product.deliveryEtaHours) ? (

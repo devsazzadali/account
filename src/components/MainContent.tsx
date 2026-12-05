@@ -1,7 +1,7 @@
 "use client";
 
-import { Search, ThumbsUp, MinusCircle, Zap, Star, TrendingUp, AlertCircle, Check, Briefcase, SlidersHorizontal, ShieldCheck, X } from "lucide-react";
-import { deliveryInfo } from "../lib/fulfilment";
+import { Search, ThumbsUp, MinusCircle, Zap, Star, TrendingUp, AlertCircle, Check, Briefcase, SlidersHorizontal, ShieldCheck, X, Clock } from "lucide-react";
+import { deliveryInfo, etaShort } from "../lib/fulfilment";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,6 +24,9 @@ export interface FeaturedItem {
   /** Real delivery mode from the products table ("instant" | "manual" |
    *  "service") — drives the category view's Delivery Type filter. */
   fulfilmentType?: string;
+  /** The product's promised delivery window (products.delivery_eta_hours).
+   *  Null/absent → the card shows no delivery-time chip. */
+  deliveryEtaHours?: number | null;
   /** Real review aggregate from the reviews table (server data layer
    *  only). Absent/null → the card renders no rating row at all. */
   rating?: { count: number; average: number } | null;
@@ -113,28 +116,35 @@ export const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
             name the store's internal fulfilment mechanism, mean
             nothing to a buyer, and read as unfinished scaffolding
             text on the live card. Manual delivery is described on
-            the product page (with its real ETA), not badged here. */}
+            the product page, not badged here.
+            Z2U parity (2026-12-05): the promised delivery TIME is a
+            buyer fact, not a mechanism — Z2U prints it on every
+            listing — so a product with a real ETA carries the
+            "Delivery: within ~Xh" chip whatever its type. No ETA set
+            → no chip; a promise is never invented. */}
         {(() => {
           const d = deliveryInfo(item.fulfilmentType);
-          if (d.type === "instant") {
-            return (
-              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+          const eta = etaShort(item.deliveryEtaHours);
+          if (d.type !== "instant" && d.type !== "service" && !eta) return null;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              {d.type === "instant" && (
                 <span className="flex items-center gap-1 text-[10px] font-semibold text-primary-700 bg-primary-50 px-2 py-1 rounded-md border border-primary-100">
                   <Zap className="w-3 h-3 text-primary-500 fill-current" /> Instant delivery
                 </span>
-              </div>
-            );
-          }
-          if (d.type === "service") {
-            return (
-              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              )}
+              {d.type === "service" && (
                 <span className="flex items-center gap-1 text-[10px] font-semibold text-violet-700 bg-violet-50 px-2 py-1 rounded-md border border-violet-100">
                   <Briefcase className="w-3 h-3 text-violet-500" /> Service
                 </span>
-              </div>
-            );
-          }
-          return null;
+              )}
+              {eta && (
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-600 bg-slate-50 px-2 py-1 rounded-md border border-slate-200">
+                  <Clock className="w-3 h-3 text-slate-400" /> {eta}
+                </span>
+              )}
+            </div>
+          );
         })()}
 
         {/* Price row: the figure needs no "Price" label (benchmark
@@ -241,6 +251,7 @@ export function toFeaturedItem(p: StoreProduct): FeaturedItem {
     category: p.category ?? undefined,
     stock: p.stock,
     fulfilmentType: p.fulfilmentType,
+    deliveryEtaHours: p.deliveryEtaHours ?? null,
     rating: p.rating ?? null,
   };
 }

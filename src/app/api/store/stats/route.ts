@@ -90,7 +90,7 @@ export async function GET(req: Request) {
       // Information, storefront, admin Home, Sold Orders counts),
       // computed by summarizeOrders with case-insensitive
       // terminal-state matching; its buckets sum to the total.
-      prisma.order.findMany({ select: { status: true, paymentStatus: true, totalPrice: true, createdAt: true } }),
+      prisma.order.findMany({ select: { status: true, paymentStatus: true, totalPrice: true, createdAt: true, paidAt: true } }),
       prisma.dispute.count(),
       disputeRate(new Date(now - 7 * DAY)),
       disputeRate(new Date(now - 30 * DAY)),
@@ -101,6 +101,33 @@ export async function GET(req: Request) {
     const summary = summarizeOrders(
       orderRows.map((o) => ({ status: o.status, paymentStatus: o.paymentStatus, totalPrice: Number(o.totalPrice) || 0 })),
     );
+
+    // Z2U-parity trust figure (2026-12-05): the shop header on Z2U
+    // leads with an order-completion % next to the dispute rate, both
+    // over the last 3 months. ASO mirrors that window and definition:
+    //   completion_rate_90d = completed ÷ (completed + refunded +
+    //   cancelled-after-payment), over orders CREATED in the last 90
+    //   days. "Refunded" = a paid order that ended in a wallet refund
+    //   (payment_status refunded, incl. auto-cancels); "cancelled
+    //   after payment" = status Canceled with a paid_at stamp that
+    //   did not land in the refunded bucket. Unpaid cancels and
+    //   still-open orders never enter the denominator — the rate
+    //   judges only orders that reached a paid outcome. Null when no
+    //   order in the window reached one (consumers render "—").
+    const completionRate90d = ((): number | null => {
+      const since = now - 90 * DAY;
+      let completed = 0;
+      let refunded = 0;
+      let cancelledAfterPayment = 0;
+      for (const o of orderRows) {
+        if (o.createdAt.getTime() < since) continue;
+        const s = (o.status || "").toLowerCase();
+        if (s === "completed") completed += 1;
+        else if (o.paymentStatus === "refunded" || s === "refunded") refunded += 1;
+        else if ((s === "canceled" || s === "cancelled") && o.paidAt) cancelledAfterPayment += 1;
+      }
+      return pct(completed, completed + refunded + cancelledAfterPayment);
+    })();
     const completedCount = summary.completed;
     const canceledCount = summary.canceled;
     const totalOrders = summary.total;
@@ -146,6 +173,7 @@ export async function GET(req: Request) {
       average_rating: averageRating,
       positive_pct: positivePct,
       completed_orders: completedCount,
+      completion_rate_90d: completionRate90d,
       dispute_rate_90d: disputeRate90d,
       store_open: storeOpen,
     };
@@ -162,6 +190,7 @@ export async function GET(req: Request) {
       average_rating: averageRating,
       completed_orders: completedCount,
       total_orders: totalOrders,
+      completion_rate_90d: completionRate90d,
       dispute_rate_90d: disputeRate90d ?? 0,
       stats: statsBlock,
     };
@@ -213,6 +242,7 @@ export async function GET(req: Request) {
       average_rating: null,
       completed_orders: 0,
       total_orders: 0,
+      completion_rate_90d: null,
       dispute_rate_90d: 0,
       stats: null,
     });

@@ -53,6 +53,7 @@ const EVENT_LABELS: Record<string, string> = {
   delivery_resent: "Delivery resent to buyer",
   completed: "Order completed — escrow released",
   canceled: "Order canceled",
+  auto_canceled: "Auto-cancelled — not delivered in the promised window, refunded",
   refunded: "Refunded to buyer wallet",
   dispute_opened: "Dispute opened by buyer",
   dispute_resolved: "Dispute resolved",

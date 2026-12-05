@@ -28,7 +28,7 @@ export default function AboutPage() {
           heading: "How buying works",
           body: [
             "You place an order and pay from your store wallet. To add money to the wallet, you send a manual payment (Bank Transfer (USD), Wise or Payoneer) and submit the transfer reference from the Wallet page; once the store verifies it, your balance is credited and your payment is held in escrow. After payment is confirmed, the store delivers your item — manually for most products, within the ETA shown on the product page. Your credentials appear in the secure Credential Vault on your order page — never in a random email or chat message.",
-            "You then confirm receipt to release the escrow, or open a dispute if anything is wrong. If we do not hear from you, escrow releases automatically 48 hours after delivery.",
+            "You then confirm receipt to release the escrow, or open a dispute if anything is wrong. If we do not hear from you, escrow releases automatically 3 days after delivery.",
           ],
         },
         {

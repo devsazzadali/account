@@ -39,9 +39,9 @@ export default function FaqPage() {
           ],
         },
         {
-          heading: "What is escrow and the 48-hour window?",
+          heading: "What is escrow and the 3-day window?",
           body: [
-            "Your verified payment is held in escrow — it is not released to the store until you confirm receipt, or until 48 hours pass after delivery. If the delivered credentials do not work, open a dispute from the order page inside that window (and afterwards if the problem appears later — we review every dispute on its facts).",
+            "Your verified payment is held in escrow — it is not released to the store until you confirm receipt, or until 3 days pass after delivery. If the delivered credentials do not work, open a dispute from the order page within 72 hours of delivery — after that window the delivery is treated as accepted.",
           ],
         },
         {

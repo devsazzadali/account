@@ -7,7 +7,7 @@
 import { after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getSessionContext, unauthorized, isResponse, requireAdmin } from "@/src/lib/auth-server";
-import { createOrder, maybeReleaseEscrow, ServiceError } from "@/src/lib/order-service";
+import { createOrder, maybeReleaseEscrow, maybeAutoCancelStaleOrder, ServiceError } from "@/src/lib/order-service";
 import { serverError } from "@/src/lib/api-error";
 import { flushEmailOutbox } from "@/src/lib/mailer";
 import { prisma } from "@/src/lib/db";
@@ -112,7 +112,10 @@ export async function GET(req: Request) {
       include: { product: true },
     });
     const released = await Promise.all(orders.map((o) => maybeReleaseEscrow(o)));
-    let rows: Record<string, unknown>[] = serializeRows(released as unknown as Record<string, unknown>[]).map((r) => ({ ...r, order_number: orderCode(String(r.id)) }));
+    // Z2U parity: the same read also sweeps paid-but-undelivered
+    // orders past their promised window into auto-cancel + refund.
+    const swept = await Promise.all(released.map((o) => maybeAutoCancelStaleOrder(o)));
+    let rows: Record<string, unknown>[] = serializeRows(swept as unknown as Record<string, unknown>[]).map((r) => ({ ...r, order_number: orderCode(String(r.id)) }));
     if ((gate as { profile?: { role?: string } }).profile?.role !== "admin") {
       // Reviewer A S2: managers never receive delivered credentials,
       // 2FA secrets or raw delivery payloads in list reads either.
@@ -136,7 +139,8 @@ export async function GET(req: Request) {
     include: { product: true },
   });
   const released = await Promise.all(orders.map((o) => maybeReleaseEscrow(o)));
-  const shaped = serializeRows(released as unknown as Record<string, unknown>[]).map((r) => {
+  const swept = await Promise.all(released.map((o) => maybeAutoCancelStaleOrder(o)));
+  const shaped = serializeRows(swept as unknown as Record<string, unknown>[]).map((r) => {
     const { product, ...rest } = r;
     return { ...rest, order_number: orderCode(String(r.id)), products: product };
   });

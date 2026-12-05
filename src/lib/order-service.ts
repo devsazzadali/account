@@ -8,10 +8,15 @@
 //   escrowState:         pending_payment → in_escrow → completed |
 //                        disputed | refunded
 // Escrow story (honest, code-backed): once payment is verified the funds are
-// "held" (escrowState=in_escrow, escrowHoldUntil = +48h). They are released
-// when the buyer confirms receipt, an admin completes the order, or the 48h
-// hold lapses after delivery (lazy release on read). A dispute freezes the
-// order until an admin resolves it (refund to wallet, redeliver, or reject).
+// "held" (escrowState=in_escrow). The confirm window runs from DELIVERY
+// (Z2U parity, 2026-12-05): escrowHoldUntil is extended to deliveredAt + 72h
+// when an order is first delivered. Funds are released when the buyer
+// confirms receipt, an admin completes the order, or the 72h hold lapses
+// after delivery (lazy release on read). A dispute freezes the order until
+// an admin resolves it (refund to wallet, redeliver, or reject). Disputes
+// close 72h after delivery, and a paid order still undelivered at
+// paidAt + delivery ETA + 24h is auto-cancelled with a full wallet refund
+// (see order-windows.ts for the shared clocks).
 //
 // All money movements are Prisma transactions. Wallet movements always write
 // a wallet_transactions ledger row in the same transaction.
@@ -36,13 +41,23 @@ import {
 import { LOW_STOCK_THRESHOLD } from "./email-templates";
 import { orderCode } from "./order-ref";
 import { getServiceFeeUsd } from "./settings-store";
+import {
+  ESCROW_HOLD_MS,
+  AUTO_CANCEL_GRACE_MS,
+  autoCancelDeadlineFor,
+  disputeDeadlineFor,
+  disputeWindowClosed,
+  escrowHoldUntilFor,
+} from "./order-windows";
 
 /** Fallback service fee (USD) — the historical charge. The LIVE fee is
  *  the admin-configurable `service_fee_usd` setting (getServiceFeeUsd);
  *  each order stores the fee it was charged in orders.service_fee and
  *  refunds/reports/invoices read THAT, never the live setting. */
 export const SERVICE_FEE = 0.5;
-const ESCROW_HOLD_MS = 48 * 60 * 60 * 1000;
+// ESCROW_HOLD_MS (72h) is imported from order-windows.ts — the shared
+// buyer-protection clocks, so the countdown the buyer sees on the
+// order page is the deadline this module enforces.
 
 type Tx = Prisma.TransactionClient;
 
@@ -297,13 +312,30 @@ async function debitWallet(tx: Tx, userId: string, amount: Prisma.Decimal, type:
   });
 }
 
+/** Z2U parity: the buyer's confirm window runs from DELIVERY, not from
+ *  payment. When an order is first delivered, the escrow hold extends
+ *  to deliveredAt + ESCROW_HOLD_MS (72h) whenever that is later than
+ *  the payment-anchored hold — a slow delivery never eats into the
+ *  buyer's 3 days. Returns the update fragment (empty when the current
+ *  hold already covers the delivery-anchored window, or escrow is no
+ *  longer open). */
+function deliveryHoldExtension(
+  order: { escrowState: string; escrowHoldUntil: Date | null },
+  deliveredAt: Date,
+): { escrowHoldUntil?: Date } {
+  if (order.escrowState !== "in_escrow") return {};
+  const until = escrowHoldUntilFor(deliveredAt);
+  if (order.escrowHoldUntil && order.escrowHoldUntil.getTime() >= until.getTime()) return {};
+  return { escrowHoldUntil: until };
+}
+
 /** Assign up to `maxUnits` available inventory units to the order and
  *  attach their credentials. The first unit ever delivered fills the
  *  order's credential fields; later units append "Account N:" lines to
  *  the credential notes (the original auto-delivery format). Sets
  *  deliveredQuantity per batch; the FIRST delivery flips the order to
  *  "Delivering" and starts deliveredAt — so a partially delivered order
- *  enters the same 48h-confirm window as a full one, and the buyer can
+ *  enters the same 72h-confirm window as a full one, and the buyer can
  *  confirm the delivered part / cancel the remainder. sold increments
  *  per batch (delivered part stays sold even if the rest is cancelled).
  *  SERVICE products never touch inventory. Returns units assigned in
@@ -372,11 +404,12 @@ async function assignInventoryUnits(
 
   const current = await tx.order.findUnique({
     where: { id: order.id },
-    select: { credentialNotes: true },
+    select: { credentialNotes: true, escrowState: true, escrowHoldUntil: true },
   });
   const allNotes = [current?.credentialNotes, ...notesParts].filter(Boolean).join("\n");
   const newDelivered = order.deliveredQuantity + items.length;
   const fullyDelivered = newDelivered >= order.quantity;
+  const firstDeliveryAt = order.deliveredQuantity === 0 ? new Date() : null;
 
   await tx.order.update({
     where: { id: order.id },
@@ -392,7 +425,14 @@ async function assignInventoryUnits(
         : {}),
       credentialNotes: allNotes || null,
       deliveredQuantity: newDelivered,
-      ...(order.deliveredQuantity === 0 ? { status: "Delivering", deliveredAt: new Date() } : {}),
+      ...(firstDeliveryAt
+        ? {
+            status: "Delivering",
+            deliveredAt: firstDeliveryAt,
+            // First delivery starts the buyer's 72h confirm window.
+            ...(current ? deliveryHoldExtension(current, firstDeliveryAt) : {}),
+          }
+        : {}),
     },
   });
   await tx.product.update({ where: { id: order.productId }, data: { sold: { increment: items.length } } });
@@ -866,6 +906,7 @@ export async function deliverManually(orderId: string, creds: { username: string
       throw new ServiceError("This is a service order — complete it with a completion proof instead of credentials", 409);
     }
     const newlyDelivered = order.quantity - order.deliveredQuantity;
+    const deliveredAt = order.deliveredAt ?? new Date();
     const updated = await tx.order.update({
       where: { id: orderId },
       data: {
@@ -875,7 +916,9 @@ export async function deliverManually(orderId: string, creds: { username: string
         twoFactorSecret: creds.twoFactorSecret?.trim() || null,
         recoveryEmail: creds.recoveryEmail?.trim() || null,
         status: "Delivering",
-        deliveredAt: order.deliveredAt ?? new Date(),
+        deliveredAt,
+        // First delivery starts the buyer's 72h confirm window.
+        ...deliveryHoldExtension(order, deliveredAt),
         deliveredQuantity: order.quantity,
       },
     });
@@ -1046,7 +1089,7 @@ export async function startTrading(orderId: string) {
 /** Submit one or more Accounts Info units (the form's Submit and the
  *  bulk CSV upload share this path). Each unit is delivered to the
  *  buyer immediately — ASO's partial-delivery semantics: the first
- *  unit flips the order to Delivering and starts the buyer's 48h
+ *  unit flips the order to Delivering and starts the buyer's 72h
  *  confirm window, exactly like an inventory auto-delivery. */
 export async function submitDeliveryUnits(orderId: string, rawUnits: unknown) {
   if (!Array.isArray(rawUnits) || rawUnits.length === 0) {
@@ -1129,7 +1172,13 @@ export async function submitDeliveryUnits(orderId: string, rawUnits: unknown) {
           : {}),
         credentialNotes: allNotes || null,
         deliveredQuantity: newDelivered,
-        ...(order.deliveredQuantity === 0 ? { status: "Delivering", deliveredAt: new Date() } : {}),
+        ...(order.deliveredQuantity === 0
+          ? (() => {
+              const deliveredAt = new Date();
+              // First unit starts the buyer's 72h confirm window.
+              return { status: "Delivering", deliveredAt, ...deliveryHoldExtension(order, deliveredAt) };
+            })()
+          : {}),
       },
     });
 
@@ -1183,7 +1232,7 @@ export async function submitDeliveryUnits(orderId: string, rawUnits: unknown) {
 /** CONFIRM DELIVERED: the seller's sign-off once every unit has been
  *  submitted. Records the confirmation on the order + timeline; the
  *  order itself stays in Delivering until the buyer confirms receipt,
- *  an admin completes it, or the 48h escrow hold lapses — unchanged. */
+ *  an admin completes it, or the 72h escrow hold lapses — unchanged. */
 export async function confirmDelivery(orderId: string) {
   return withTx(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
@@ -1287,7 +1336,7 @@ export async function addDeliveryProof(
  *  file (a file or a written completion note — either may be supplied
  *  with this call as `note`). On success the order enters "Delivering"
  *  exactly like credential delivery: buyer confirms, or the existing
- *  48h escrow rule completes it. */
+ *  72h escrow rule completes it. */
 export async function deliverServiceOrder(orderId: string, input: { note?: string; createdBy?: string } = {}) {
   return withTx(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
@@ -1315,9 +1364,16 @@ export async function deliverServiceOrder(orderId: string, input: { note?: strin
         data: { orderId, note, kind: "completion", createdBy: input.createdBy || null },
       });
     }
+    const serviceDeliveredAt = order.deliveredAt ?? new Date();
     const updated = await tx.order.update({
       where: { id: orderId },
-      data: { status: "Delivering", deliveredAt: order.deliveredAt ?? new Date(), deliveredQuantity: order.quantity },
+      data: {
+        status: "Delivering",
+        deliveredAt: serviceDeliveredAt,
+        // Completion starts the buyer's 72h confirm window.
+        ...deliveryHoldExtension(order, serviceDeliveredAt),
+        deliveredQuantity: order.quantity,
+      },
     });
     await tx.product.update({ where: { id: order.productId as string }, data: { sold: { increment: order.quantity - order.deliveredQuantity } } });
     await logOrderEvent(tx, orderId, "admin", "delivered", "Service completed — completion proof on file, awaiting buyer confirmation");
@@ -1493,6 +1549,17 @@ export async function openDispute(orderId: string, userId: string, reason: strin
     if (order.userId !== userId) throw new ServiceError("Not your order", 403);
     if (order.paymentStatus !== "paid") throw new ServiceError("Only paid orders can be disputed", 409);
     if (!["PREPARING", "Delivering", "Completed"].includes(order.status)) throw new ServiceError("This order cannot be disputed in its current state", 409);
+    // Z2U parity (2026-12-05): after-sales disputes close 72 hours
+    // after delivery — after that the delivery is deemed accepted.
+    // Undelivered orders carry no deadline: a buyer who never
+    // received anything can always open one.
+    if (disputeWindowClosed(order.deliveredAt)) {
+      const deadline = disputeDeadlineFor(order.deliveredAt as Date);
+      throw new ServiceError(
+        `The dispute window for this order closed on ${deadline.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} — disputes can be opened within 72 hours (3 days) of delivery. If you still need help, please contact support.`,
+        409,
+      );
+    }
     const existing = await tx.dispute.findUnique({ where: { orderId } });
     if (existing && existing.status !== "resolved" && existing.status !== "closed") throw new ServiceError("A dispute is already open for this order", 409);
     const dispute = existing
@@ -1605,6 +1672,125 @@ export async function maybeReleaseEscrow<T extends { id: string; status: string;
     const released = { ...fresh, status: "Completed", escrowState: "completed", fundsReleasedAt: new Date() };
     await queueOrderCompleted(tx, released as typeof fresh);
     return released;
+  });
+  return (updated as unknown as T) ?? order;
+}
+
+// ─── Auto-cancel of stale undelivered orders (Z2U parity) ──────────
+// Z2U cancels an order the seller has not processed within the
+// promised delivery time + 24 h and refunds the buyer. ASO mirrors
+// it: a PAID order that is still undelivered (status New Order /
+// PREPARING, nothing delivered, no open dispute) once
+// paidAt + the product's delivery ETA + 24 h grace has passed is
+// cancelled, the full escrow is refunded to the buyer's wallet in
+// the same transaction (ledger row via creditWallet), reserved stock
+// and the coupon are released, and buyer + admins are notified.
+// Runs lazily on order reads (like maybeReleaseEscrow) and from the
+// maintenance cron. The transactional guard mirrors
+// maybeReleaseEscrow: the snapshot is never trusted — state is
+// re-read and the transition is claimed conditionally, so exactly
+// one concurrent sweep performs the refund.
+
+interface StaleOrderSnapshot {
+  id: string;
+  status: string;
+  paymentStatus: string;
+  escrowState: string;
+  deliveredQuantity: number;
+  deliveredAt: Date | null;
+  paidAt: Date | null;
+}
+
+export async function maybeAutoCancelStaleOrder<T extends StaleOrderSnapshot>(order: T): Promise<T> {
+  // Fast path on the caller's snapshot: cheap state checks, plus the
+  // grace period alone must already have elapsed. The exact deadline
+  // (with the product's real ETA) is recomputed inside the
+  // transaction — the snapshot only decides whether to look.
+  if (order.paymentStatus !== "paid") return order;
+  if (order.escrowState !== "in_escrow") return order;
+  if (!["New Order", "PREPARING"].includes(order.status)) return order;
+  if (order.deliveredQuantity > 0 || order.deliveredAt) return order;
+  if (!order.paidAt) return order;
+  if (order.paidAt.getTime() + AUTO_CANCEL_GRACE_MS >= Date.now()) return order;
+
+  const updated = await withTx(async (tx) => {
+    const fresh = await tx.order.findUnique({
+      where: { id: order.id },
+      include: { dispute: true, product: { select: { deliveryEtaHours: true } } },
+    });
+    if (!fresh) return null;
+    if (fresh.paymentStatus !== "paid" || fresh.escrowState !== "in_escrow") return null;
+    if (!["New Order", "PREPARING"].includes(fresh.status)) return null;
+    if (fresh.deliveredQuantity > 0 || fresh.deliveredAt) return null;
+    if (!fresh.paidAt) return null;
+    // An open dispute freezes the order — never cancel over one.
+    if (fresh.dispute && fresh.dispute.status !== "resolved" && fresh.dispute.status !== "closed") return null;
+    const deadline = autoCancelDeadlineFor(fresh.paidAt, fresh.product?.deliveryEtaHours);
+    if (deadline.getTime() > Date.now()) return null;
+
+    // Conditional claim: exactly one concurrent sweep wins; the
+    // loser performs no refund and writes no events.
+    const claimed = await tx.order.updateMany({
+      where: {
+        id: fresh.id,
+        paymentStatus: "paid",
+        escrowState: "in_escrow",
+        status: { in: ["New Order", "PREPARING"] },
+        deliveredQuantity: 0,
+      },
+      data: { status: "Canceled" },
+    });
+    if (claimed.count !== 1) return null;
+
+    const amount = dec(fresh.totalPrice);
+    // Free orders never took money — the cancel leaves no wallet trace.
+    if (fresh.userId && amount.gt(0)) {
+      await creditWallet(tx, fresh.userId, amount, "refund", {
+        note: `Auto-cancel refund for order ${orderCode(fresh.id)} — not delivered within the promised time`,
+        referenceId: fresh.id,
+      });
+    }
+    // Nothing was delivered: any reserved inventory units go back to
+    // the available pool, and the manual stock counter is restored in
+    // full (the whole quantity was still undelivered).
+    await releaseAssignedInventory(tx, fresh.id, "available");
+    if (fresh.productId) {
+      const product = await tx.product.findUnique({ where: { id: fresh.productId } });
+      if (product && (!product.useInventoryStock || product.fulfilmentType === "service")) {
+        await tx.product.update({ where: { id: fresh.productId }, data: { stock: { increment: fresh.quantity } } });
+        await adjustVariantStock(tx, product, fresh.variantLabel, fresh.quantity);
+      }
+    }
+    await releaseCoupon(tx, fresh);
+    const cancelled = await tx.order.update({
+      where: { id: fresh.id },
+      data: { paymentStatus: "refunded", escrowState: "refunded" },
+    });
+    await syncDerivedStock(tx, fresh.productId);
+    await logOrderEvent(
+      tx,
+      fresh.id,
+      "system",
+      "auto_canceled",
+      `Not delivered within the promised window — auto-cancelled and $${amount.toFixed(2)} refunded to the buyer's wallet`,
+    );
+    if (fresh.userId) {
+      await notify(
+        tx,
+        fresh.userId,
+        "Order cancelled — refund issued",
+        `The store didn't deliver your order ${orderCode(fresh.id)} within the promised time, so it was cancelled automatically and $${amount.toFixed(2)} was refunded to your wallet.`,
+        "payment",
+      );
+    }
+    await notifyAdmins(
+      tx,
+      "Order auto-cancelled",
+      `Order ${orderCode(fresh.id)} was auto-cancelled — not delivered within the promised window. $${amount.toFixed(2)} was refunded to the buyer.`,
+      "alert",
+    );
+    await queueRefundIssued(tx, cancelled, { cancelled: true });
+    return cancelled;
   });
   return (updated as unknown as T) ?? order;
 }

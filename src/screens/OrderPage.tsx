@@ -22,6 +22,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "react-hot-toast";
 import { etaLine } from "../lib/fulfilment";
+import { disputeDeadlineFor, disputeWindowClosed } from "../lib/order-windows";
 import { PageLoader } from "../components/SkeletonUI";
 import { TotpVault } from "../components/TotpVault";
 import { ProductImage } from "../components/ProductImage";
@@ -40,6 +41,8 @@ interface Order {
   intake_data?: Record<string, string> | null;
   created_at: string;
   delivered_at?: string | null;
+  funds_released_at?: string | null;
+  dispute?: { status?: string; prev_status?: string | null } | null;
   customer_email: string;
   products?: { title: string; image: string; fulfilment_type?: string; category?: string; delivery_eta_hours?: number | null } | null;
   credential_username?: string | null;
@@ -61,14 +64,43 @@ interface DeliveredUnit {
   additional_info?: string;
 }
 
-const STATUS_TIMELINE = ["New Order", "PREPARING", "Delivering", "Completed"];
+/** The buyer-facing progression (Z2U parity, 2026-12-05): the same
+ *  five named stages Z2U shows — including "Wait for confirmed", the
+ *  escrow window after delivery that the old 4-step timeline hid
+ *  inside "Delivering". Step timestamps come from the order's own
+ *  event trail (P1), so what the buyer sees is what actually
+ *  happened, in order. */
+const FLOW_STEPS = [
+  { key: "new", label: "New Order" },
+  { key: "preparing", label: "Preparing" },
+  { key: "delivering", label: "Delivering" },
+  { key: "wait", label: "Wait for Confirmed" },
+  { key: "completed", label: "Completed" },
+] as const;
 
-const timelineLabel: Record<string, string> = {
-  "New Order": "New Order",
-  "PREPARING": "Preparing",
-  "Delivering": "Delivering",
-  "Completed": "Completed",
-};
+type FlowKey = (typeof FLOW_STEPS)[number]["key"];
+
+/** Live-ticking clock for the auto-confirm countdown. */
+function useNow(stepMs = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), stepMs);
+    return () => clearInterval(t);
+  }, [stepMs]);
+  return now;
+}
+
+/** "2d 04:31:08" / "04:31:08" — the remaining confirm window. */
+function formatRemaining(ms: number): string {
+  if (ms <= 0) return "any moment now";
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return d > 0 ? `${d}d ${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(h)}:${pad(m)}:${pad(sec)}`;
+}
 
 function paymentBadge(order: Order): { label: string; cls: string } {
   if (order.status === "Canceled") return { label: "Canceled", cls: "bg-slate-100 border-slate-200 text-slate-500" };
@@ -95,6 +127,8 @@ export function OrderPage() {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [showDispute, setShowDispute] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  // 1-second tick for the auto-confirm countdown (Z2U parity).
+  const nowMs = useNow(1000);
   // Intake field labels for the service summary (from the category's
   // public intake schema; falls back to humanised keys).
   const [intakeLabels, setIntakeLabels] = useState<Record<string, string>>({});
@@ -171,12 +205,17 @@ export function OrderPage() {
   if (!order) return <div className="p-8 text-center">Order not found.</div>;
 
   const badge = paymentBadge(order);
-  const stepIndex = STATUS_TIMELINE.indexOf(order.status);
   const deliveredUnits: DeliveredUnit[] = Array.isArray(order.delivery_data?.units) ? order.delivery_data.units : [];
   const hasCredentials = !!order.credential_username || deliveredUnits.length > 0;
   const isPaid = order.payment_status === "paid";
   const canConfirm = isPaid && order.escrow_state === "in_escrow" && (order.status === "Delivering" || order.status === "Completed");
-  const canDispute = isPaid && ["PREPARING", "Delivering", "Completed"].includes(order.status);
+  // Z2U parity: the dispute window closes 72 hours after delivery —
+  // the server enforces the same deadline (order-windows.ts).
+  // Undelivered orders carry no deadline.
+  const deliveredAtDate = order.delivered_at ? new Date(order.delivered_at) : null;
+  const disputeDeadline = deliveredAtDate ? disputeDeadlineFor(deliveredAtDate) : null;
+  const disputeClosed = disputeWindowClosed(deliveredAtDate);
+  const canDispute = isPaid && ["PREPARING", "Delivering", "Completed"].includes(order.status) && !disputeClosed;
   const canCancel = order.payment_status === "unpaid" || order.payment_status === "pending_verification" || (isPaid && order.status === "PREPARING");
   // Fulfilment types: service orders + partial delivery state.
   const isService = order.products?.fulfilment_type === "service";
@@ -197,6 +236,39 @@ export function OrderPage() {
     !["Completed", "Canceled", "Refunded", "Disputed"].includes(order.status);
   const orderEvents: any[] = Array.isArray((order as any).events) ? (order as any).events : [];
   const partialConfirmed = orderEvents.some((e) => e.event === "partial_confirmed");
+  // ── Z2U-style progression state (timestamps from the event trail) ──
+  const hasDelivered = deliveredQty > 0 || !!order.delivered_at;
+  const eventTime = (name: string): string | null => {
+    const e = orderEvents.find((ev) => ev.event === name);
+    return e?.created_at ?? null;
+  };
+  const flowTs: Record<FlowKey, string | null> = {
+    new: eventTime("created") ?? order.created_at,
+    preparing: eventTime("payment_verified") ?? eventTime("trading_started"),
+    delivering: eventTime("delivered") ?? order.delivered_at ?? null,
+    wait: eventTime("delivered") ?? order.delivered_at ?? null,
+    completed: eventTime("completed") ?? order.funds_released_at ?? null,
+  };
+  const flowReached: Record<FlowKey, boolean> = {
+    new: true,
+    preparing: isPaid || ["PREPARING", "Delivering", "Completed", "Disputed"].includes(order.status),
+    delivering: hasDelivered,
+    wait: hasDelivered && ["Delivering", "Completed", "Disputed"].includes(order.status),
+    completed: order.status === "Completed",
+  };
+  const flowActive: FlowKey | null =
+    order.status === "Completed" ? null
+    : order.status === "Delivering" && hasDelivered && order.escrow_state === "in_escrow" ? "wait"
+    : order.status === "Delivering" ? "delivering"
+    : order.status === "Disputed" ? (hasDelivered ? "wait" : "preparing")
+    : order.status === "PREPARING" ? "preparing"
+    : order.status === "New Order" ? "new"
+    : null;
+  const disputeOpen = order.status === "Disputed";
+  // The live "Wait for confirmed" state: delivered, escrow still
+  // held, no dispute — the buyer is on the clock (and so are we).
+  const waitActive = flowActive === "wait" && !disputeOpen && order.escrow_state === "in_escrow";
+  const holdUntilMs = order.escrow_hold_until ? new Date(order.escrow_hold_until).getTime() : null;
   const proofs: any[] = Array.isArray((order as any).proofs) ? (order as any).proofs : [];
   const intakeEntries = order.intake_data ? Object.entries(order.intake_data).filter(([, v]) => String(v).trim() !== "") : [];
   const humanizeKey = (k: string) => intakeLabels[k] || k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -319,43 +391,97 @@ export function OrderPage() {
           </div>
         )}
 
-        {/* Status Timeline */}
-        {!["Canceled", "Refunded", "Disputed"].includes(order.status) && (
+        {/* Status Timeline — Z2U-style progression (2026-12-05): five
+            named stages with the moment each one actually happened,
+            taken from the order's event trail. Cancelled/refunded
+            orders get a terminal card instead of a frozen ladder. */}
+        {["Canceled", "Refunded"].includes(order.status) ? (
+          <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card flex items-center gap-4">
+            <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${order.status === "Refunded" ? "bg-violet-50 border-violet-200 text-violet-500" : "bg-slate-50 border-slate-200 text-slate-400"}`}>
+              {order.status === "Refunded" ? <Wallet size={18} /> : <XCircle size={18} />}
+            </div>
+            <div>
+              <p className="text-sm font-black text-slate-900">{order.status === "Refunded" ? "Refunded to your wallet" : "Order cancelled"}</p>
+              <p className="text-[11px] font-medium text-slate-400 mt-0.5">
+                {(() => {
+                  const ts = eventTime("auto_canceled") || eventTime("refunded") || eventTime("canceled");
+                  return ts ? `${new Date(ts).toLocaleString()} — ` : "";
+                })()}
+                {order.status === "Refunded" ? "the full amount is back in your store wallet." : "see the order history below for details."}
+              </p>
+            </div>
+          </div>
+        ) : (
           <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card">
             <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-6">Delivery Timeline</h3>
+            {disputeOpen && (
+              <div className="mb-5 bg-red-50 border border-red-200 rounded-2xl px-4 py-3 flex gap-3">
+                <AlertTriangle size={16} className="text-red-500 shrink-0 mt-0.5" />
+                <p className="text-[11px] font-bold text-red-700 leading-relaxed">A dispute is open on this order — the timeline is paused and your payment stays frozen in escrow while the store reviews it.</p>
+              </div>
+            )}
             <div className="space-y-0">
-              {STATUS_TIMELINE.map((status, i) => {
-                const isDone = i <= stepIndex;
-                // "Delivering" and "Completed" are accomplished stages:
-                // when the order sits in one of them, delivery HAS
-                // happened / the order HAS completed, so the current
-                // step reads Complete — never "In Progress...". (The
-                // final step of a completed order previously kept the
-                // in-progress label forever.)
-                const stageAccomplished = order.status === "Delivering" || order.status === "Completed";
-                const isActive = i === stepIndex && !stageAccomplished;
+              {FLOW_STEPS.map((step, i) => {
+                const reached = flowReached[step.key];
+                const isActiveStep = flowActive === step.key && !disputeOpen;
+                const ts = flowTs[step.key];
                 return (
-                  <div key={status} className="flex items-start gap-4 relative">
-                    {i < STATUS_TIMELINE.length - 1 && (
-                      <div className={`absolute left-5 top-10 w-0.5 h-8 ${isDone && i < stepIndex ? "bg-primary-300" : "bg-slate-100"}`} />
+                  <div key={step.key} className="flex items-start gap-4 relative">
+                    {i < FLOW_STEPS.length - 1 && (
+                      <div className={`absolute left-5 top-10 w-0.5 h-8 ${reached && flowReached[FLOW_STEPS[i + 1].key] ? "bg-primary-300" : "bg-slate-100"}`} />
                     )}
                     <motion.div
-                      animate={{ scale: isActive ? [1, 1.15, 1] : 1 }}
-                      transition={{ repeat: isActive ? Infinity : 0, duration: 2 }}
-                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${isDone ? "bg-gradient-to-br from-primary-500 to-teal-500 border-transparent text-white shadow-cta" : "bg-slate-50 border-slate-200 text-slate-300"}`}
+                      animate={{ scale: isActiveStep ? [1, 1.15, 1] : 1 }}
+                      transition={{ repeat: isActiveStep ? Infinity : 0, duration: 2 }}
+                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${reached ? "bg-gradient-to-br from-primary-500 to-teal-500 border-transparent text-white shadow-cta" : "bg-slate-50 border-slate-200 text-slate-300"}`}
                     >
-                      {isDone ? <CheckCircle size={18} /> : <div className="w-2 h-2 rounded-full bg-slate-300" />}
+                      {reached ? <CheckCircle size={18} /> : <div className="w-2 h-2 rounded-full bg-slate-300" />}
                     </motion.div>
                     <div className="pb-8">
-                      <p className={`text-sm font-black ${isDone ? "text-slate-900" : "text-slate-300"}`}>{timelineLabel[status]}</p>
-                      <p className={`text-[9px] font-bold uppercase tracking-widest mt-0.5 ${isActive ? "text-primary-600" : "text-slate-300"}`}>
-                        {isActive ? "In Progress..." : isDone ? "Complete" : "Pending"}
+                      <p className={`text-sm font-black ${reached ? "text-slate-900" : "text-slate-300"}`}>{step.label}</p>
+                      <p className={`text-[9px] font-bold uppercase tracking-widest mt-0.5 ${isActiveStep ? "text-primary-600" : "text-slate-300"}`}>
+                        {disputeOpen && flowActive === step.key ? "Paused — dispute open" : isActiveStep ? "In Progress..." : reached ? "Complete" : "Pending"}
                       </p>
+                      {reached && ts && (
+                        <p className="text-[10px] font-medium text-slate-400 mt-0.5">{new Date(ts).toLocaleString()}</p>
+                      )}
+                      {step.key === "wait" && waitActive && holdUntilMs && (
+                        <p className="text-[11px] font-bold text-primary-700 mt-1 tabular-nums">
+                          Auto-confirms in {formatRemaining(holdUntilMs - nowMs)} · {new Date(holdUntilMs).toLocaleString()}
+                        </p>
+                      )}
+                      {step.key === "delivering" && isPartial && (
+                        <p className="text-[10px] font-bold text-slate-400 mt-0.5">{deliveredQty} of {order.quantity} units delivered so far</p>
+                      )}
                     </div>
                   </div>
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {/* Wait-for-confirmed panel — the escrow window made legible:
+            what happens next, when it happens on its own, and the
+            one button that ends it now. */}
+        {waitActive && (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-[2rem] p-6 space-y-4">
+            <div className="flex gap-4">
+              <Clock size={22} className="text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <h4 className="text-xs font-black text-emerald-900 mb-1">Delivered — waiting for your confirmation</h4>
+                <p className="text-[11px] text-emerald-800 leading-relaxed">
+                  Check your purchase now. Confirm receipt to release the escrow to the store — or do nothing and it
+                  releases automatically{holdUntilMs ? <> in <span className="font-black tabular-nums">{formatRemaining(holdUntilMs - nowMs)}</span> (on {new Date(holdUntilMs).toLocaleString()})</> : null}.
+                  {disputeDeadline && <> If anything is wrong, you can open a dispute until {disputeDeadline.toLocaleString()}.</>}
+                </p>
+              </div>
+            </div>
+            {canConfirm && (
+              <button disabled={busy === "confirm_receipt"} onClick={() => act("confirm_receipt")} className="w-full py-3.5 min-h-[48px] bg-emerald-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest hover:bg-emerald-500 transition-all disabled:opacity-40 flex items-center justify-center gap-2">
+                <CheckCircle size={15} /> Confirm Receipt — Release Escrow
+              </button>
+            )}
           </div>
         )}
 
@@ -566,7 +692,7 @@ export function OrderPage() {
         ) : null}
 
         {/* Buyer actions */}
-        {(canConfirm || canDispute || canCancel) && (
+        {(canConfirm || canDispute || canCancel || (disputeClosed && !!deliveredAtDate && ["PREPARING", "Delivering", "Completed"].includes(order.status))) && (
           <div className="bg-white rounded-[2rem] border border-slate-900/[0.07] p-6 shadow-card space-y-3">
             <h3 className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Order Actions</h3>
             <div className="flex flex-wrap gap-3">
@@ -577,6 +703,11 @@ export function OrderPage() {
               )}
               {canDispute && (
                 <button onClick={() => setShowDispute(!showDispute)} className="px-5 py-3 min-h-[44px] bg-white border border-red-200 text-red-600 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-red-50 transition-all flex items-center gap-2">
+                  <AlertTriangle size={14} /> Open a Dispute
+                </button>
+              )}
+              {disputeClosed && deliveredAtDate && ["PREPARING", "Delivering", "Completed"].includes(order.status) && (
+                <button disabled className="px-5 py-3 min-h-[44px] bg-slate-50 border border-slate-200 text-slate-300 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 cursor-not-allowed">
                   <AlertTriangle size={14} /> Open a Dispute
                 </button>
               )}
@@ -601,6 +732,12 @@ export function OrderPage() {
                 </div>
               )}
             </div>
+            {canDispute && disputeDeadline && (
+              <p className="text-[10px] text-slate-400 font-medium">You can open a dispute until {disputeDeadline.toLocaleString()} — 72 hours (3 days) after delivery.</p>
+            )}
+            {disputeClosed && disputeDeadline && ["PREPARING", "Delivering", "Completed"].includes(order.status) && (
+              <p className="text-[10px] text-red-500 font-bold">The dispute window closed on {disputeDeadline.toLocaleString()} — disputes can be opened within 72 hours (3 days) of delivery. If you still need help, contact support via the chat widget.</p>
+            )}
             {showDispute && (
               <div className="pt-2 space-y-3">
                 <textarea
@@ -665,7 +802,7 @@ export function OrderPage() {
           <div>
             <h4 className="text-xs font-black text-blue-900 mb-1">Escrow Protection</h4>
             <p className="text-[11px] text-blue-700 leading-relaxed">
-              {order.payment_status === "unpaid" && "Once you pay, your money is held in escrow — it is only released after delivery and your confirmation (or 48 hours after delivery)."}
+              {order.payment_status === "unpaid" && "Once you pay, your money is held in escrow — it is only released after delivery and your confirmation (or 3 days after delivery)."}
               {order.payment_status === "pending_verification" && "Your payment is being confirmed. Escrow starts the moment it is confirmed."}
               {isPaid && order.escrow_state === "in_escrow" && `Your payment is held in escrow${order.escrow_hold_until ? ` until ${new Date(order.escrow_hold_until).toLocaleString()}` : ""}. Confirm receipt to release it early, or open a dispute if something is wrong.`}
               {isPaid && order.escrow_state === "completed" && "This order's escrow has completed — payment released to the store."}
@@ -690,6 +827,7 @@ const ORDER_EVENT_LABELS: Record<string, string> = {
   delivered: "Delivered",
   completed: "Completed — escrow released",
   canceled: "Canceled",
+  auto_canceled: "Auto-cancelled — refunded to your wallet",
   refunded: "Refunded to wallet",
   dispute_opened: "Dispute opened",
   dispute_resolved: "Dispute resolved",

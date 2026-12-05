@@ -41,13 +41,13 @@ export default function TermsPage() {
         {
           heading: "5. Escrow",
           body: [
-            "Confirmed payments are held in escrow until the earliest of: your confirmation of receipt; 48 hours after delivery without a dispute; or a dispute resolution. Escrow is a buyer-protection mechanism, not a bank deposit, and wallet balances are store credit denominated in USD.",
+            "Confirmed payments are held in escrow until the earliest of: your confirmation of receipt; 3 days after delivery without a dispute; or a dispute resolution. Escrow is a buyer-protection mechanism, not a bank deposit, and wallet balances are store credit denominated in USD.",
           ],
         },
         {
           heading: "6. Disputes, replacement and refunds",
           body: [
-            "If delivered credentials are invalid or materially different from the listing, open a dispute from the order page. We will, at our discretion based on the facts, deliver a replacement from stock or refund the order. Refunds are credited to your store wallet and shown in your wallet ledger; they are not paid out in cash except where the law requires otherwise. Fraudulent dispute claims may lead to account suspension.",
+            "If delivered credentials are invalid or materially different from the listing, open a dispute from the order page within 72 hours (3 days) of delivery; after that window the delivery is treated as accepted. We will, at our discretion based on the facts, deliver a replacement from stock or refund the order. Refunds are credited to your store wallet and shown in your wallet ledger; they are not paid out in cash except where the law requires otherwise. Fraudulent dispute claims may lead to account suspension.",
           ],
         },
         {

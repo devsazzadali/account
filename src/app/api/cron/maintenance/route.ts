@@ -1,12 +1,16 @@
 // AccountStoreOne — scheduled maintenance (Vercel Cron).
 //
-// Two jobs that previously only happened as a side effect of page views:
+// Three jobs that previously only happened as a side effect of page views:
 //  1. Escrow auto-release — orders delivered and past their hold-until were
 //     released lazily by maybeReleaseEscrow() when someone happened to read
 //     the order. On a quiet store that left funds stuck in escrow for weeks
 //     (audit 2026-11-29: 24 orders in_escrow, 14 of them delivered + lapsed).
 //     This sweep runs the same guarded release for every eligible order.
-//  2. Email outbox flush — queued mail only drained when a request happened
+//  2. Stale-order auto-cancel (Z2U parity, 2026-12-05) — paid orders the
+//     store never delivered within the promised ETA + 24 h grace are
+//     cancelled by maybeAutoCancelStaleOrder() with a full wallet refund,
+//     instead of sitting in escrow forever awaiting a manual aging policy.
+//  3. Email outbox flush — queued mail only drained when a request happened
 //     to trigger after(flushEmailOutbox). The cron drains it on schedule.
 //
 // Auth: Vercel Cron sends `Authorization: Bearer <CRON_SECRET>` when the
@@ -21,7 +25,7 @@
 
 import crypto from "node:crypto";
 import { prisma } from "@/src/lib/db";
-import { maybeReleaseEscrow } from "@/src/lib/order-service";
+import { maybeReleaseEscrow, maybeAutoCancelStaleOrder } from "@/src/lib/order-service";
 import { flushEmailOutbox } from "@/src/lib/mailer";
 import { serverError } from "@/src/lib/api-error";
 
@@ -78,6 +82,42 @@ export async function GET(req: Request) {
     }
   }
 
+  // Stale-order auto-cancel sweep: candidates are paid, in escrow,
+  // undelivered and old enough that even the shortest promise
+  // (paidAt + grace) has passed; maybeAutoCancelStaleOrder recomputes
+  // the exact per-product deadline inside its transaction and no-ops
+  // for anything not truly stale. Same per-order failure isolation.
+  let staleCandidates: { id: string; status: string; paymentStatus: string; escrowState: string; deliveredQuantity: number; deliveredAt: Date | null; paidAt: Date | null }[] = [];
+  try {
+    staleCandidates = await prisma.order.findMany({
+      where: {
+        paymentStatus: "paid",
+        escrowState: "in_escrow",
+        status: { in: ["New Order", "PREPARING"] },
+        deliveredQuantity: 0,
+        deliveredAt: null,
+        paidAt: { lt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+      orderBy: { paidAt: "asc" },
+      take: SWEEP_TAKE,
+      select: { id: true, status: true, paymentStatus: true, escrowState: true, deliveredQuantity: true, deliveredAt: true, paidAt: true },
+    });
+  } catch (err) {
+    return serverError("cron/maintenance:find-stale", err);
+  }
+
+  let autoCancelled = 0;
+  for (const order of staleCandidates) {
+    try {
+      const after = await maybeAutoCancelStaleOrder(order);
+      if (after.status === "Canceled" && after.escrowState === "refunded") autoCancelled += 1;
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "UnknownError";
+      console.error(`[cron/maintenance] auto-cancel failed for order ${order.id}:`, err);
+      failed.push({ id: order.id, error: name });
+    }
+  }
+
   let emailFlush: "ok" | "failed" = "ok";
   try {
     await flushEmailOutbox();
@@ -92,9 +132,11 @@ export async function GET(req: Request) {
       ok: !anyFailure,
       escrow_released: released,
       escrow_checked: eligible.length,
+      auto_cancelled: autoCancelled,
+      auto_cancel_checked: staleCandidates.length,
       escrow_failed: failed,
       email_flush: emailFlush,
-      has_more: eligible.length === SWEEP_TAKE,
+      has_more: eligible.length === SWEEP_TAKE || staleCandidates.length === SWEEP_TAKE,
     },
     { status: anyFailure ? 207 : 200 },
   );

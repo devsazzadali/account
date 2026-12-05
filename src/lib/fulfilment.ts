@@ -55,7 +55,7 @@ const INFO: Record<FulfilmentType, DeliveryInfo> = {
     checkoutPoints: [
       "Full account credentials (email + password) in your order vault",
       "Instant delivery — credentials are delivered automatically right after payment is verified",
-      "48-hour escrow buyer protection after delivery",
+      "3-day escrow buyer protection after delivery",
       "Replacement or wallet refund if the credentials don't work",
     ],
     paidNote: "your credentials are in the vault on your order page.",
@@ -78,7 +78,7 @@ const INFO: Record<FulfilmentType, DeliveryInfo> = {
     checkoutPoints: [
       "Full account credentials (email + password) in your order vault",
       "Manual delivery — the store sends your credentials after payment is verified",
-      "48-hour escrow buyer protection after delivery",
+      "3-day escrow buyer protection after delivery",
       "Replacement or wallet refund if the credentials don't work",
     ],
     paidNote: "the store will send your credentials to the vault on your order page — you'll get a notification when they're ready.",
@@ -101,7 +101,7 @@ const INFO: Record<FulfilmentType, DeliveryInfo> = {
     checkoutPoints: [
       "The service performed using the details you provided at checkout",
       "Progress updates and completion proof posted on your order page",
-      "48-hour escrow buyer protection after completion",
+      "3-day escrow buyer protection after completion",
       "Redo or wallet refund if the service isn't delivered as described",
     ],
     paidNote: "the store will start the work and post progress on your order page.",
@@ -124,4 +124,13 @@ export function deliveryInfo(raw?: string | null): DeliveryInfo {
 export function etaLine(etaHours?: number | null): string | null {
   if (etaHours == null || !Number.isFinite(etaHours) || etaHours <= 0) return null;
   return `Delivery within ~${etaHours} hour${etaHours === 1 ? "" : "s"} of payment verification`;
+}
+
+/** Compact form of the same promise for listing cards (Z2U shows the
+ *  delivery time ON the listing): "Delivery: within ~24h". Null when
+ *  the product carries no ETA — cards render nothing rather than
+ *  invent a promise. */
+export function etaShort(etaHours?: number | null): string | null {
+  if (etaHours == null || !Number.isFinite(etaHours) || etaHours <= 0) return null;
+  return `Delivery: within ~${etaHours}h`;
 }

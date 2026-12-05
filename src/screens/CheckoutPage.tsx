@@ -462,7 +462,7 @@ export function CheckoutPage() {
                   <div>
                     <h4 className="text-sm font-black text-emerald-950 mb-1">Escrow Protection</h4>
                     <p className="text-[11px] text-emerald-900/70 leading-relaxed">
-                      Your payment is held in escrow until delivery. After delivery you have 48 hours to confirm receipt or open a dispute — disputes are resolved with a replacement or a refund to your store wallet.
+                      Your payment is held in escrow until delivery. After delivery you have 3 days (72 hours) to confirm receipt or open a dispute — disputes are resolved with a replacement or a refund to your store wallet.
                     </p>
                   </div>
                 </div>

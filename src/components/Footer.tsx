@@ -62,7 +62,7 @@ export function Footer({
             </div>
             <p className="text-slate-500 text-sm max-w-md leading-relaxed">
               {brand?.footerTagline ??
-                "Premium digital accounts and subscriptions from a single verified seller — every order protected by escrow, released 48 hours after delivery."}
+                "Premium digital accounts and subscriptions from a single verified seller — every order protected by escrow, released 3 days after delivery."}
             </p>
           </div>
 
@@ -127,7 +127,7 @@ export function Footer({
               <ShieldCheck className="w-8 h-8 text-primary-600" />
             </div>
             <h4 className="font-display font-bold text-slate-900 mb-2">Escrow Protected</h4>
-            <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold leading-relaxed">Payment held in escrow —<br />released 48 hours after delivery</p>
+            <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold leading-relaxed">Payment held in escrow —<br />released 3 days after delivery</p>
           </div>
         </div>
 

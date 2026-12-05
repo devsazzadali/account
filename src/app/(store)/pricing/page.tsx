@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Pricing",
   description:
-    "How pricing works at Account Store One: the product price plus one flat service fee, manual payment by bank transfer, Wise or Payoneer, and 48-hour escrow buyer protection on every order.",
+    "How pricing works at Account Store One: the product price plus one flat service fee, manual payment by bank transfer, Wise or Payoneer, and 3-day escrow buyer protection on every order.",
 };
 
 export default async function PricingPage() {
@@ -103,7 +103,7 @@ export default async function PricingPage() {
             <span className="w-1.5 h-5 rounded-full bg-primary-500" /> Escrow protection is included
           </h2>
           <p className="text-sm text-slate-600 leading-relaxed mb-3">
-            Every paid order is held in escrow at no extra cost. The payment is released 48 hours
+            Every paid order is held in escrow at no extra cost. The payment is released 3 days
             after delivery — or earlier when you confirm receipt — and opening a dispute inside
             that window freezes the release while the store reviews. If the delivered item does not
             work, you get a replacement or a refund to your wallet.

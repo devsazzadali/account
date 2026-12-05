@@ -15,7 +15,7 @@ export default function BuyerProtectionPage() {
         {
           heading: "Your money is held, not taken",
           body: [
-            "When your payment is verified, it moves into escrow. The store does not treat it as final while escrow is open: it is released only when you confirm receipt, when 48 hours have passed after delivery with no dispute, or when a dispute is resolved.",
+            "When your payment is verified, it moves into escrow. The store does not treat it as final while escrow is open: it is released only when you confirm receipt, when 3 days have passed after delivery with no dispute, or when a dispute is resolved.",
           ],
         },
         {
@@ -27,7 +27,7 @@ export default function BuyerProtectionPage() {
         {
           heading: "If something is wrong: open a dispute",
           body: [
-            "From the order page, open a dispute and describe the problem (for example, the credentials do not work). Opening a dispute freezes the escrow — your money stays held while we review. Disputes opened after the 48-hour window are still reviewed on their facts when a product is genuinely defective.",
+            "From the order page, open a dispute and describe the problem (for example, the credentials do not work). Opening a dispute freezes the escrow — your money stays held while we review. Disputes can be opened within 72 hours (3 days) of delivery — after that window the delivery is treated as accepted, so check your purchase as soon as it arrives.",
           ],
         },
         {

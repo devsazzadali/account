@@ -259,7 +259,7 @@ export function deliveredEmail(
     ? [`Partial delivery: ${opts.deliveredQuantity ?? 0} of ${o.quantity} unit(s) are ready now; the rest will follow, and you'll be emailed again when the order is fully delivered.`]
     : [];
   const bodyHtml = `<p>Great news — order <strong>${esc(ref)}</strong> has been delivered.</p><p>${what}</p>${partialNote}
-    <p>Please check everything and confirm receipt on the order page. Your payment stays in escrow for 48 hours after delivery — if anything is wrong, open a dispute from the order page within that window.</p>`;
+    <p>Please check everything and confirm receipt on the order page. Your payment stays in escrow for 3 days after delivery — if anything is wrong, open a dispute from the order page within 72 hours of delivery.</p>`;
   const { html, text } = renderLayout(identity, {
     kicker: opts.partial ? "Partial delivery" : "Delivered",
     heading: opts.partial ? "Part of your order has been delivered" : "Your order has been delivered",
@@ -268,7 +268,7 @@ export function deliveredEmail(
       `Great news — order ${ref} has been delivered.`,
       whatText,
       ...partialText,
-      "Please check everything and confirm receipt on the order page. Your payment stays in escrow for 48 hours after delivery — if anything is wrong, open a dispute from the order page within that window.",
+      "Please check everything and confirm receipt on the order page. Your payment stays in escrow for 3 days after delivery — if anything is wrong, open a dispute from the order page within 72 hours of delivery.",
     ],
     details: orderDetails(o, [["Status", opts.partial ? `Delivered ${opts.deliveredQuantity ?? 0} of ${o.quantity}` : "Delivered"]]),
     ctaLabel: opts.service ? "Review your delivery" : "Open the secure vault",

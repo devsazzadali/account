@@ -84,7 +84,7 @@ async function GET_impl(req: Request, { params }: { params: Promise<{ id: string
         totalsRow: ["Total (USD)", `$${money(total)}`],
       },
     ],
-    footnote: "Payment is held in escrow and released on your confirmation or 48 hours after delivery. Thank you for your purchase.",
+    footnote: "Payment is held in escrow and released on your confirmation or 3 days after delivery. Thank you for your purchase.",
   });
 
   return new Response(Buffer.from(pdf), {

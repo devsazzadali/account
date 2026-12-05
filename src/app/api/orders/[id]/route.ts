@@ -19,6 +19,7 @@ import { orderCode } from "@/src/lib/order-ref";
 import {
   ServiceError,
   maybeReleaseEscrow,
+  maybeAutoCancelStaleOrder,
   payOrderWithWallet,
   cancelOrder,
   confirmReceipt,
@@ -109,6 +110,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return forbidden("This order belongs to another customer");
   }
   order = (await maybeReleaseEscrow(order)) as typeof order;
+  // Z2U parity: a paid order still undelivered past its promised
+  // window auto-cancels (full wallet refund) on read, like the
+  // escrow release above.
+  order = (await maybeAutoCancelStaleOrder(order)) as typeof order;
   const fresh = await loadOrder(id);
   if (isAdmin && ctx.profile.role !== "admin") {
     return Response.json({
