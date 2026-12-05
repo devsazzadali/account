@@ -280,18 +280,18 @@ export function AdminSettings() {
               <SaveBar saving={saving} saved={saved} onSave={handleSave} />
             </SectionCard>
 
-            <SectionCard title="Manual Payments — International (the live payment rail)">
+            <SectionCard title="Payments — International (the live payment rail)">
               <div className="flex gap-3 bg-primary-50 border border-primary-100 rounded-2xl p-4">
                 <Landmark size={18} className="text-primary-600 shrink-0 mt-0.5" />
                 <p className="text-[12px] text-slate-600 font-medium leading-relaxed">
-                  Payments are <strong>manual</strong> (owner decision 2026-12-05): buyers send USD by one of the
+                  Buyers send USD by one of the
                   methods below, submit a claim from their wallet page, and a full admin verifies it in
                   Admin → Payments before the wallet is credited. This store is international only — do not
                   add local mobile-money methods here.
                 </p>
               </div>
               <ToggleRow
-                label="Manual payments enabled"
+                label="Payments enabled"
                 onText="Buyers can submit top-up claims from their wallet page"
                 offText="The claim form is hidden and new claims are refused"
                 value={settings.manual_enabled !== "false"}
@@ -367,7 +367,7 @@ export function AdminSettings() {
                       ? "Credentials are saved but Stripe is switched OFF below — card checkout is disabled."
                       : integrations.stripe.toggle_on && !integrations.stripe.configured
                         ? "Stripe is switched on but no secret key is saved yet — card checkout stays disabled until a real secret key exists. The switch alone never fakes a live method."
-                        : "Not configured — Stripe is dormant: this store takes manual payments only (see Manual Payments above), so no card keys are needed."}
+                        : "Not configured — Stripe is dormant: this store takes wallet payments only (see Payments above), so no card keys are needed."}
                 />
               )}
               <ToggleRow
@@ -451,7 +451,7 @@ export function AdminSettings() {
             {integrations && (
               <div className="space-y-3">
                 <StatusRow
-                  label="Manual payments (the live rail)"
+                  label="Payments (the live rail)"
                   ok={settings.manual_enabled !== "false"}
                   detail={settings.manual_enabled !== "false"
                     ? `Live — ${manualMethods.filter((m) => m.label.trim()).length} method(s) configured; buyers claim from their wallet page and full admins verify under Admin → Payments`

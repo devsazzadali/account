@@ -950,7 +950,7 @@ export async function deliverManually(orderId: string, creds: { username: string
         await maybeQueueLowStock(tx, order.productId, availableBefore, availableBefore - consumed);
       }
     }
-    await logOrderEvent(tx, orderId, "admin", "delivered", "Credentials delivered manually by the store");
+    await logOrderEvent(tx, orderId, "admin", "delivered", "Credentials delivered by the store");
     await queueDelivered(tx, updated);
     if (order.userId) await notify(tx, order.userId, "Order delivered", "Your credentials are ready in the order vault.", "delivery");
     return updated;

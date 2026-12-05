@@ -135,7 +135,7 @@ export function AdminPayments() {
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">Payment Verification</h2>
           <p className="text-sm text-slate-500 font-medium mt-1">
-            Buyers who pay manually (Bank Transfer, Wise, Payoneer — configured in Settings → Payments) submit their transfer reference here. Verify the money arrived in the receiving account, then approve — the buyer's wallet is credited automatically, exactly once. Reject anything you cannot verify; no money moves on a rejection.
+            Buyers send payment by Bank Transfer, Wise or Payoneer (configured in Settings → Payments) and submit their transfer reference or payment screenshot here. Verify the money arrived in the receiving account, then approve — the buyer's wallet is credited automatically, exactly once. Reject anything you cannot verify; no money moves on a rejection.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -182,10 +182,11 @@ export function AdminPayments() {
             ["inventory", "Inventory report", "Current stock snapshot for every product (period does not apply)"],
             ["wallet", "Wallet ledger", "Every wallet transaction in the period, signed as stored"],
           ] as const).map(([kind, label, hint]) => (
-            <div key={kind} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 px-4 py-3">
+            <div key={kind} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 px-4 py-3 min-w-0">
               <div className="min-w-0">
                 <p className="text-[13px] font-black text-slate-800">{label}</p>
-                <p className="text-[11px] text-slate-400 font-medium truncate">{hint}</p>
+                {/* CLOSEOUT P4 follow-up: `truncate` made this hint's nowrap min-content 399px wide, pushing the whole row off a 390px screen — it wraps on mobile, truncates only from sm up. */}
+                <p className="text-[11px] text-slate-400 font-medium sm:truncate">{hint}</p>
               </div>
               <div className="flex gap-1.5 shrink-0">
                 {(["csv", "pdf"] as const).map((format) => (

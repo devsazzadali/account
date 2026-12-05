@@ -525,7 +525,7 @@ export function AdminProducts({ activeTab }: { activeTab?: string }) {
                                 <FormItem label="Fulfilment Type">
                                     <select value={newProduct.fulfilment_type} onChange={e=>setNewProduct({...newProduct, fulfilment_type:e.target.value})} className="w-full bg-white border border-slate-300 rounded px-4 py-2.5 text-sm font-bold">
                                         <option value="instant">Instant — auto-deliver from inventory</option>
-                                        <option value="manual">Manual — type credentials per order</option>
+                                        <option value="manual">Order delivery — type credentials per order</option>
                                         <option value="service">Service — buyer intake form + proof</option>
                                     </select>
                                 </FormItem>
@@ -740,7 +740,7 @@ export function AdminProducts({ activeTab }: { activeTab?: string }) {
                         <FormItem label="Fulfilment Type">
                             <select value={editing.fulfilment_type || "manual"} onChange={(e) => setEditing({ ...editing, fulfilment_type: e.target.value })} className="field w-full rounded-xl px-4 py-3 text-sm font-semibold">
                                 <option value="instant">Instant — auto-deliver from inventory</option>
-                                <option value="manual">Manual — type credentials per order</option>
+                                <option value="manual">Order delivery — type credentials per order</option>
                                 <option value="service">Service — buyer intake form + proof</option>
                             </select>
                         </FormItem>
