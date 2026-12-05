@@ -286,6 +286,11 @@ function CreateManagerModal({ onClose, onCreated }: { onClose: () => void; onCre
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  // CLOSEOUT 2026-12-05 (audit P2): after creation the modal stays
+  // open on a success view that states the email-verification step —
+  // a fresh manager CANNOT sign in until they enter the code sent to
+  // their inbox, and the old "they can sign in now" toast hid that.
+  const [createdEmail, setCreatedEmail] = useState<string | null>(null);
 
   async function handleCreate() {
     if (!name.trim() || !email.trim() || password.length < 8) {
@@ -308,8 +313,10 @@ function CreateManagerModal({ onClose, onCreated }: { onClose: () => void; onCre
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Could not create the manager account");
-      toast.success(`Manager account created for ${json.user?.email || email.trim()} — they can sign in now.`);
-      onCreated();
+      // CLOSEOUT 2026-12-05 (audit P2): do NOT claim they can sign in
+      // now — WS5 requires the email code first. Show the success
+      // view (with the warning) until the admin acknowledges it.
+      setCreatedEmail(json.user?.email || email.trim());
     } catch (e: any) {
       toast.error("Could not create manager: " + e.message);
     } finally {
@@ -326,10 +333,35 @@ function CreateManagerModal({ onClose, onCreated }: { onClose: () => void; onCre
           <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-xl"><X size={20} /></button>
         </div>
         <div className="p-6 md:p-8 space-y-4">
+          {createdEmail ? (
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
+                <ShieldCheck size={20} className="text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-black text-slate-900">Manager account created</p>
+                  <p className="text-[13px] text-slate-600 font-medium mt-0.5">{createdEmail}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <ShieldAlert size={20} className="text-amber-500 shrink-0 mt-0.5" />
+                <p className="text-[13px] text-amber-800 font-medium leading-relaxed">
+                  <strong>One more step before they can sign in:</strong> the manager must verify this email.
+                  A 6-digit code is sent to <strong>{createdEmail}</strong>, and they enter it on the sign-in
+                  screen. Until then, sign-in is refused. If that inbox is wrong or unreachable, the account
+                  cannot be used — delete it here and create it again with a working email.
+                </p>
+              </div>
+              <button onClick={onCreated} className="w-full py-4 bg-primary-600 text-white rounded-xl font-black text-[11px] uppercase tracking-widest hover:bg-primary-700 shadow-lg shadow-primary-600/20">
+                Done
+              </button>
+            </div>
+          ) : (
+          <>
           <p className="text-[13px] text-slate-500 font-medium leading-relaxed">
             A manager signs in with this email and password and gets the <strong className="text-slate-800">orders console only</strong> —
             orders, delivery, escrow and disputes. Products, payments, settings and customers stay admin-only.
             Suspend the account here in Customers to deactivate it instantly.
+            On first sign-in they must enter a verification code sent to their email.
           </p>
           <div className="space-y-2">
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 ml-1">Full Name</label>
@@ -338,6 +370,10 @@ function CreateManagerModal({ onClose, onCreated }: { onClose: () => void; onCre
           <div className="space-y-2">
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 ml-1">Email</label>
             <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="manager@example.com" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm focus:border-primary-600" />
+            <p className="flex items-start gap-1.5 text-[11px] font-semibold text-amber-600 leading-snug ml-1">
+              <ShieldAlert size={13} className="shrink-0 mt-[1px]" />
+              Use a real, reachable email — a verification code is sent to it, and the manager must enter that code before they can sign in.
+            </p>
           </div>
           <div className="space-y-2">
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 ml-1">Initial Password</label>
@@ -349,6 +385,8 @@ function CreateManagerModal({ onClose, onCreated }: { onClose: () => void; onCre
               {busy ? <Loader2 size={16} className="animate-spin" /> : "Create Manager Account"}
             </button>
           </div>
+          </>
+          )}
         </div>
       </motion.div>
     </div>

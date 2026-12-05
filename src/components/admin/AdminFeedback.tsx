@@ -131,20 +131,21 @@ export function AdminFeedback() {
             <div className="lg:col-span-3 panel overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Feedback Score</div>
               <div className="overflow-x-auto">
-              <table className="w-full text-sm min-w-[430px]">
+              {/* CLOSEOUT 2026-12-05 (audit P4): the matrix used to force min-w-[430px] and scroll sideways on phones — it now compresses (tighter cell padding on small screens) and fits the viewport. */}
+              <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="px-6 py-3">Window</th><th className="px-3 py-3">Positive</th><th className="px-3 py-3">Neutral</th><th className="px-3 py-3">Negative</th><th className="px-3 py-3">Summary</th>
+                    <th className="px-3 sm:px-6 py-3">Window</th><th className="px-2 sm:px-3 py-3">Positive</th><th className="px-2 sm:px-3 py-3">Neutral</th><th className="px-2 sm:px-3 py-3">Negative</th><th className="px-2 sm:px-3 py-3">Summary</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {([["Last 7 days", matrix["7d"]], ["Last 30 days", matrix["30d"]], ["All time", matrix.all]] as const).map(([label, w]) => (
                     <tr key={label}>
-                      <td className="px-6 py-3.5 font-bold text-slate-700">{label}</td>
-                      <td className="px-3 py-3.5 font-bold text-emerald-600">{w.positive}</td>
-                      <td className="px-3 py-3.5 font-bold text-slate-500">{w.neutral}</td>
-                      <td className="px-3 py-3.5 font-bold text-red-500">{w.negative}</td>
-                      <td className="px-3 py-3.5 font-bold text-slate-500">{positivePct(w)}</td>
+                      <td className="px-3 sm:px-6 py-3.5 font-bold text-slate-700">{label}</td>
+                      <td className="px-2 sm:px-3 py-3.5 font-bold text-emerald-600">{w.positive}</td>
+                      <td className="px-2 sm:px-3 py-3.5 font-bold text-slate-500">{w.neutral}</td>
+                      <td className="px-2 sm:px-3 py-3.5 font-bold text-red-500">{w.negative}</td>
+                      <td className="px-2 sm:px-3 py-3.5 font-bold text-slate-500 leading-snug">{positivePct(w)}</td>
                     </tr>
                   ))}
                 </tbody>

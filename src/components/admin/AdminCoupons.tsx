@@ -227,8 +227,9 @@ export function AdminCoupons() {
                 <th className="px-3 py-3.5">Use times</th>
                 <th className="px-3 py-3.5">Is publicity</th>
                 <th className="px-3 py-3.5">Expired</th>
-                <th className="px-3 py-3.5">Active</th>
-                <th className="px-3 py-3.5 text-right">Action</th>
+                {/* CLOSEOUT 2026-12-05 (audit P4): Active + Action stay pinned to the right edge on small screens, so row actions are reachable without sideways hunting. */}
+                <th className="px-3 py-3.5 sticky right-[68px] z-10 bg-slate-50">Active</th>
+                <th className="px-3 py-3.5 text-right sticky right-0 z-10 bg-slate-50 w-[68px] shadow-[-8px_0_12px_-10px_rgba(15,23,42,0.35)]">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
@@ -254,12 +255,12 @@ export function AdminCoupons() {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-3.5">
+                  <td className="px-3 py-3.5 sticky right-[68px] z-10 bg-white">
                     <button onClick={() => patch(c.id, { is_active: !c.is_active }, c.is_active ? "Coupon deactivated" : "Coupon activated")} className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider border ${c.is_active ? "bg-emerald-50 text-emerald-600 border-emerald-100" : "bg-slate-100 text-slate-400 border-slate-200"}`}>
                       {c.is_active ? "Active" : "Off"}
                     </button>
                   </td>
-                  <td className="px-3 py-3.5 text-right">
+                  <td className="px-3 py-3.5 text-right sticky right-0 z-10 bg-white shadow-[-8px_0_12px_-10px_rgba(15,23,42,0.35)]">
                     <button onClick={() => remove(c.id)} className="p-2 text-slate-300 hover:text-red-500 transition-colors"><Trash2 size={15} /></button>
                   </td>
                 </tr>

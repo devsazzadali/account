@@ -126,6 +126,20 @@ export function AdminProducts({ activeTab }: { activeTab?: string }) {
       if (editing?.id === product.id) setEditing(null);
       fetchProducts();
     } catch (e: any) {
+      // CLOSEOUT 2026-12-05 (audit P3): the server refuses to delete a
+      // product that has orders/reviews (409, message ends with the
+      // deactivate hint) — offer deactivation right here instead of
+      // leaving the admin with a dead-end error.
+      if (typeof e?.message === "string" && e.message.includes("Deactivate instead")) {
+        if (confirm(`${e.message}\n\nDeactivate "${product.title}" now instead?`)) {
+          const { error: actErr } = await db.from("products").update({ is_active: false }).eq("id", product.id);
+          if (actErr) { toast.error(actErr.message); return; }
+          toast.success("Product deactivated");
+          if (editing?.id === product.id) setEditing(null);
+          fetchProducts();
+        }
+        return;
+      }
       toast.error(e.message);
     }
   }
@@ -219,11 +233,18 @@ export function AdminProducts({ activeTab }: { activeTab?: string }) {
     if (selectedIds.size === 0) return;
     if (!confirm(`Delete ${selectedIds.size} selected product(s)? This cannot be undone.`)) return;
     let failed = 0;
+    let blocked = 0;
     for (const id of selectedIds) {
       const { error } = await db.from("products").delete().eq("id", id);
-      if (error) failed++;
+      if (error) {
+        failed++;
+        // CLOSEOUT 2026-12-05 (audit P3): server-side orders/reviews guard.
+        if (typeof error.message === "string" && error.message.includes("Deactivate instead")) blocked++;
+      }
     }
-    if (failed > 0) toast.error(`${failed} product(s) could not be deleted`);
+    const deletedCount = selectedIds.size - failed;
+    if (blocked > 0) toast.error(`${blocked} product(s) have orders or reviews and can't be deleted — deactivate them instead${deletedCount > 0 ? `; ${deletedCount} deleted` : ""}`);
+    else if (failed > 0) toast.error(`${failed} product(s) could not be deleted`);
     else toast.success(`${selectedIds.size} product(s) deleted`);
     if (editing && selectedIds.has(editing.id)) setEditing(null);
     setSelectedIds(new Set());

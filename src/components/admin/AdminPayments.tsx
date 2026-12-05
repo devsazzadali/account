@@ -19,6 +19,7 @@ interface PaymentRequestRow {
   amount: number;
   trx_id: string;
   sender_number: string | null;
+  proof_url: string | null;
   status: string;
   created_at: string;
   order_id: string | null;
@@ -174,13 +175,14 @@ export function AdminPayments() {
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-3 mt-5">
+          {/* CLOSEOUT 2026-12-05 (audit P4): these rows measured 565px wide at a 390px viewport — the CSV/PDF buttons were pushed out of the panel. They now stack on small screens. */}
           {([
             ["finance", "Finance & sales summary", "Revenue, refunds, fees retained, escrow, orders by status"],
             ["orders", "Orders report", "One row per order created in the period, with the canonical price split"],
             ["inventory", "Inventory report", "Current stock snapshot for every product (period does not apply)"],
             ["wallet", "Wallet ledger", "Every wallet transaction in the period, signed as stored"],
           ] as const).map(([kind, label, hint]) => (
-            <div key={kind} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 px-4 py-3">
+            <div key={kind} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 px-4 py-3">
               <div className="min-w-0">
                 <p className="text-[13px] font-black text-slate-800">{label}</p>
                 <p className="text-[11px] text-slate-400 font-medium truncate">{hint}</p>
@@ -240,25 +242,32 @@ export function AdminPayments() {
                   <p className="text-xs text-slate-500 font-medium mt-1 truncate">
                     {r.purpose === "topup" ? `Top-up for ${r.username || r.user_email || "a customer"}` : `${r.order_title || "Order"} — ${r.user_email || r.username || ""}`}
                   </p>
-                  <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                    Reference: <span className="font-bold text-slate-700">{r.trx_id}</span>
+                  <p className="text-[11px] text-slate-400 font-mono mt-0.5 [overflow-wrap:anywhere]">
+                    Reference: <span className="font-bold text-slate-700">{r.trx_id.startsWith("PROOF-") ? "— (screenshot proof)" : r.trx_id}</span>
                     {r.sender_number && <> · Sender / note: <span className="font-bold text-slate-700">{r.sender_number}</span></>}
                     {" · "}{new Date(r.created_at).toLocaleString()}
                   </p>
+                  {r.proof_url && (
+                    <a href={r.proof_url} target="_blank" rel="noreferrer" className="mt-2.5 inline-flex items-start gap-2 group" title="Open the buyer's payment screenshot full size">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={r.proof_url} alt="Buyer payment screenshot" className="w-16 h-16 rounded-xl object-cover border border-slate-200 group-hover:border-primary-400 transition-colors" />
+                      <span className="text-[10px] font-black uppercase tracking-widest text-primary-700 group-hover:underline mt-1">Payment<br />screenshot</span>
+                    </a>
+                  )}
                 </div>
                 {r.status === "pending" && (
-                  <div className="flex gap-2 shrink-0">
+                  <div className="flex gap-2 shrink-0 w-full md:w-auto">
                     <button
                       disabled={busyId === r.id}
                       onClick={() => review(r.id, true)}
-                      className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 flex items-center gap-1.5"
+                      className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 flex-1 md:flex-none"
                     >
                       {busyId === r.id ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Verify & Settle
                     </button>
                     <button
                       disabled={busyId === r.id}
                       onClick={() => review(r.id, false)}
-                      className="px-4 py-2.5 bg-white border border-red-200 text-red-600 hover:bg-red-50 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 flex items-center gap-1.5"
+                      className="px-4 py-2.5 bg-white border border-red-200 text-red-600 hover:bg-red-50 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 flex items-center justify-center gap-1.5 flex-1 md:flex-none"
                     >
                       <XCircle size={13} /> Reject
                     </button>

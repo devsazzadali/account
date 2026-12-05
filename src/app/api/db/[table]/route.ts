@@ -632,6 +632,33 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
       const scope = scopeFor(table, ctx);
       const where = scope ? { AND: [filters, scope] } : filters;
       const existing = await model.findMany({ where });
+      // CLOSEOUT 2026-12-05 (audit P3): never hard-delete a product
+      // that has orders or reviews. Its orders would be orphaned
+      // (product_id set to NULL, so history loses what was bought)
+      // and its reviews are cascade-deleted with the product —
+      // silently. Refuse and point the admin at deactivation instead.
+      if (table === "products" && existing.length > 0) {
+        const ids = (existing as Row[]).map((r) => String(r.id));
+        const [orderCounts, reviewCounts] = await Promise.all([
+          prisma.order.groupBy({ by: ["productId"], where: { productId: { in: ids } }, _count: { _all: true } }),
+          prisma.review.groupBy({ by: ["productId"], where: { productId: { in: ids } }, _count: { _all: true } }),
+        ]);
+        const orderMap = new Map(orderCounts.map((c) => [String(c.productId), c._count._all]));
+        const reviewMap = new Map(reviewCounts.map((c) => [String(c.productId), c._count._all]));
+        const blocked = (existing as Row[]).filter(
+          (r) => (orderMap.get(String(r.id)) ?? 0) > 0 || (reviewMap.get(String(r.id)) ?? 0) > 0,
+        );
+        if (blocked.length > 0) {
+          const first = blocked[0];
+          const o = orderMap.get(String(first.id)) ?? 0;
+          const rv = reviewMap.get(String(first.id)) ?? 0;
+          const parts = [o > 0 ? `${o} order(s)` : null, rv > 0 ? `${rv} review(s)` : null].filter(Boolean).join(" and ");
+          const subject = blocked.length > 1
+            ? `${blocked.length} of these products have order history`
+            : `"${String(first.title ?? "This product")}" has ${parts}`;
+          return fail(`Cannot delete — ${subject}. Deactivate instead so order history stays intact.`, 409);
+        }
+      }
       for (const row of existing as { id: string }[]) {
         await model.delete({ where: { id: row.id } });
       }
