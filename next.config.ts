@@ -21,6 +21,43 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: 'transparenttextures.com' },
     ],
   },
+  // Security headers on every response (WS1 passive finding, 2026-12-05).
+  // Tuned conservatively so the store keeps working: the app is fully
+  // same-origin (auth is proxied through /api/auth, uploads are served
+  // from /api/uploads), images additionally come from the public Blob CDN
+  // and the avatar/placeholder hosts already allow-listed below, and the
+  // PWA + inline theme bootstrap need inline script/style. frame-ancestors
+  // 'none' + X-Frame-Options DENY block clickjacking; the store is never
+  // iframed by design.
+  async headers() {
+    const csp = [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://picsum.photos https://api.dicebear.com https://transparenttextures.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "connect-src 'self'",
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; ");
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: csp },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+        ],
+      },
+    ];
+  },
   // Browsers probe /favicon.ico by default. On Vercel the app-router route
   // at src/app/favicon.ico/route.ts is shadowed by the platform's static
   // favicon handling (bare 404), so redirect at the config/platform level

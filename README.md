@@ -1,58 +1,108 @@
 # AccountStoreOne
 
-A single-seller digital goods storefront — Next.js 15 on **Prisma + Neon
-Postgres** with **Neon Auth** for accounts. Customers pay by card (Stripe)
-or from their in-store wallet; purchased credentials are delivered from
-inventory with a 48-hour escrow window.
+A **single-seller digital-goods storefront**. One owner sells digital
+accounts/credentials and services from a catalog imported from Z2U
+(name, details, price, category and image kept identical to the source
+listing). Buyers pay from an in-store USD wallet, receive credentials from
+delivery inventory, and are protected by a 48-hour escrow window.
+
+- **Live:** https://www.accountstoreone.com
+- **Stack:** Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 ·
+  Prisma 6 + Neon Postgres · Neon Auth · Resend (email) · Vercel (hosting)
+- **Architecture:** see [ARCHITECTURE.md](./ARCHITECTURE.md) — read it before
+  changing anything that touches money, auth, uploads or orders.
 
 ## Run locally
 
-**Prerequisites:** Node.js 20+
+Prerequisites: Node.js 20+.
 
-1. Install dependencies: `npm install`
-2. Copy `.env.example` to `.env.local` and fill in the values.
-3. Generate the Prisma client: `npx prisma generate`
-4. Run the app: `npm run dev`
+```bash
+npm install
+cp .env.example .env.local   # fill in real values — never commit this file
+npx prisma generate
+npm run dev                  # http://localhost:3000
+```
 
-## Environment
+Other commands: `npm run build` (prisma generate + next build),
+`npm start` (production server), `npx tsc --noEmit` (typecheck).
+
+## Environment variables
+
+`.env.example` is the complete, commented template — every variable the code
+actually reads (`src/` + `scripts/`), grouped by purpose. The short version:
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Neon Postgres connection string (Prisma, pooled) |
-| `DATABASE_URL_UNPOOLED` | Neon Postgres connection string (direct, for migrations) |
-| `NEON_AUTH_BASE_URL` | Neon Auth endpoint (from the Neon console) |
-| `NEON_AUTH_JWKS_URL` | Neon Auth JWKS URL (session verification) |
+| `DATABASE_URL` / `DATABASE_URL_UNPOOLED` | Neon Postgres (pooled / direct for migrations) |
+| `NEON_AUTH_BASE_URL` / `NEON_AUTH_JWKS_URL` | Neon Auth endpoint + session verification |
+| `CRON_SECRET` | Bearer secret for `/api/cron/maintenance` — the route refuses to run without it |
+| `RESEND_API_KEY` (+ `RESEND_FROM`) | Transactional email; without it mail stays queued, never faked as sent |
 | `NEXT_PUBLIC_SITE_URL` | Canonical public URL of the store |
-| `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Optional environment fallback for card checkout. The primary path is the admin dashboard (Settings → Payments), where the same credentials are stored write-only in the DB; a method only shows as enabled when real credentials exist — nothing is faked. |
-| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | Optional environment fallback for PayPal credentials (also manageable from Settings → Payments; the PayPal checkout flow is not connected yet, so PayPal is never offered to buyers). |
-| `RESEND_API_KEY` | Transactional email (order + delivery notifications) |
-| `FIRST_ADMIN_EMAIL` (+ `FIRST_ADMIN_PASSWORD`, `FIRST_ADMIN_NAME`) | First-admin bootstrap, see below |
+| `STRIPE_*` / `PAYPAL_*` | Optional env fallbacks only — payment credentials are primarily managed in Admin → Settings → Payments and stored server-side in the DB |
 
 ## First admin (one-time)
 
-```
+There is deliberately **no in-app way to become an admin**. Bootstrap the
+first one with:
+
+```bash
 FIRST_ADMIN_EMAIL=owner@example.com FIRST_ADMIN_PASSWORD='…' FIRST_ADMIN_NAME='Owner' \
   node --env-file=.env.local scripts/seed-admin.mjs
 ```
 
-Then sign in at `/login` and open `/admin`. Roles are enforced server-side
-(admin layout + every API route); there is no self-serve way to become admin.
+Then sign in at `/login` and open `/admin`. Roles (`user` / `moderator` /
+`admin`) are enforced server-side on every route — see ARCHITECTURE.md.
 
-## How money moves
+## How money moves (summary)
 
-- Orders start **unpaid** and are paid by card (Stripe) or from the store
-  wallet. The store is international-only: there are no Bangladeshi/manual
-  gateways — the manual submission endpoints are closed (410) and the
-  **Admin → Payment Verification** queue only reviews legacy submissions.
-  Wallet payments and refunds are transactional and written to the
-  `wallet_transactions` ledger.
-- Escrow: a paid order's funds stay "in escrow" until the buyer confirms
-  receipt, an admin completes the order, or 48h pass after delivery.
-  Disputes freeze escrow; resolution = refund-to-wallet or replacement.
-- `orders.total_price` is the ONE canonical amount (price × qty + $0.50 fee).
+- **Top-ups are manual:** the buyer sends USD by an admin-configured
+  international method (Settings → Payments), submits a claim, and a
+  **full admin** approves it in the Payment Verification queue. Approval
+  credits the wallet exactly once (compare-and-set) and writes a
+  `wallet_transactions` ledger row. Managers never see this queue.
+- **Orders** are paid from the wallet (or card where configured).
+  `orders.total_price` is the one canonical amount:
+  price × quantity + the configurable `service_fee_usd` (default $0.50;
+  0 = no fee line). Historical orders are never rewritten.
+- **Escrow:** paid funds stay in escrow until the buyer confirms receipt,
+  an admin completes the order, or 48h pass after delivery. A dispute
+  freezes escrow; resolution is refund-to-wallet or replacement.
+
+Full model, invariants and edge cases: [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Deploy
 
-`vercel.json` pins `framework: nextjs`. Push to `main` → Vercel
-auto-deploys. Uploads currently write to `public/uploads` on the local
-filesystem (a Blob-backed adapter is the production upgrade path).
+Push to `main` → Vercel auto-deploys (`vercel.json` pins
+`framework: nextjs`). After every deploy, verify the product covers:
+
+```bash
+node --env-file=.env.local scripts/verify-covers.mjs https://www.accountstoreone.com
+```
+
+## Cron
+
+Vercel Cron calls `GET /api/cron/maintenance` daily at 03:00 UTC
+(`vercel.json`). It releases lapsed escrow and flushes the email outbox,
+and requires `Authorization: Bearer <CRON_SECRET>`.
+
+## Operations scripts (`scripts/`)
+
+| Script | Use |
+| --- | --- |
+| `seed-admin.mjs` | First-admin bootstrap (above) |
+| `apply-migration.mjs <name>` | Apply `prisma/migrations/<name>/migration.sql` to Neon |
+| `verify-covers.mjs [base-url]` | Post-deploy check that every product cover resolves |
+| `cleanup-to-baseline.mjs` | Restore the handover baseline after QA runs |
+| `generate-covers.py` | Regenerate branded product covers (PIL) |
+
+## Where the docs live
+
+- `README.md` (this file) — run / deploy / operate.
+- `ARCHITECTURE.md` — system design, auth, payments, escrow, uploads, invariants.
+- `EXPERT_PLAYBOOK_2026-12-05.md`, `QA_LIVE_2026-12-05.md`,
+  `PHASE2_FIX_2026-12-05.md`, `LOGIN_FIX_2026-12-05.md` — current Dec-2026
+  working notes for the in-flight handover; they will be archived once closed.
+- Everything older (2026-10/11 reports, QA rounds, migration plans, design
+  explorations, one-off scripts) was moved — not deleted — to
+  `~/workspace/aso_archive_2026-12-05/`; see its `INVENTORY.md` for the
+  full list and the reason for each move.

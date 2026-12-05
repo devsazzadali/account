@@ -8,4 +8,15 @@ coverage/
 !.env.example
 .neon
 .next/
-tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# Local test/QA artifacts — never commit
+proof_accounts.txt
+qa_*/
+qa-*/
+human_review_*/
+*_shots/
+
+# Local upload files (production uploads are DB-backed; see ARCHITECTURE.md)
+public/uploads/*
+/uploads/
