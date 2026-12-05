@@ -16,6 +16,18 @@
   --color-primary-900: #062617;
   --color-primary-950: #03130b;
 
+  /* Premium redesign tokens (2026-12-05, BENCHMARK_MOBILE spec 4.0):
+     ink = deep green-navy for text/headings (replaces pure black /
+     blue-slate — this is what makes the mint theme read premium);
+     mist = the grey-green for meta/labels; warm = the ONE warm accent,
+     reserved for discount pills and rating stars. Card radius is a
+     single token so every card in the store shares one shape. */
+  --color-ink: #0b2115;
+  --color-ink-2: #31473a;
+  --color-mist: #5f7a6b;
+  --color-warm: #f59e0b;
+  --radius-card: 1rem;
+
   --color-dark-50: #0f172a;
   --color-dark-800: #f8fafc;
   --color-dark-900: #f1f5f9;
@@ -49,7 +61,7 @@
 
 body {
   font-family: var(--font-sans);
-  color: #1e293b;
+  color: #14231a;
   background-color: #f6f9f7;
   /* Layered ambience (premium mint pass): a soft mint bloom washing
      down from the top of the page and a whisper of teal at the right

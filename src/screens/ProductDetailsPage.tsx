@@ -28,6 +28,8 @@ function stripInstantClaims(text: string): string {
 import { StoreClosedBanner } from "../components/StoreClosedBanner";
 import { PageLoader } from "../components/SkeletonUI";
 import { ProductImage } from "../components/ProductImage";
+import { ProductCard, toFeaturedItem } from "../components/MainContent";
+import type { StoreProduct } from "../lib/store-types";
 
 interface Product {
   id: string;
@@ -59,6 +61,7 @@ export function ProductDetailsPage({
   initialProduct,
   rating: ratingProp,
   faqs = [],
+  related = [],
 }: {
   /** Server-rendered product from Prisma (SEO port). When provided, the
    *  screen renders it immediately — including in the SSR HTML — and the
@@ -70,6 +73,9 @@ export function ProductDetailsPage({
   /** FAQ entries stored on the product's category (admin data). The
    *  FAQ tab renders only when this is non-empty. */
   faqs?: { q: string; a: string }[];
+  /** Same-category products for the Related Items rail (server page
+   *  derives them from the real catalog; empty = no rail). */
+  related?: StoreProduct[];
 } = {}) {
   const params = useParams();
   const router = useRouter();
@@ -250,7 +256,7 @@ export function ProductDetailsPage({
               <motion.div
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="relative rounded-[1.75rem] sm:rounded-[2.5rem] overflow-hidden border border-slate-900/[0.07] ring-1 ring-slate-900/[0.04] bg-white aspect-video group shadow-panel"
+                  className="relative rounded-[1.25rem] sm:rounded-[1.5rem] overflow-hidden border border-slate-900/[0.07] ring-1 ring-slate-900/[0.04] bg-white aspect-[4/3] group shadow-panel"
               >
                 <ProductImage src={product.image} alt={product.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                 
@@ -499,29 +505,36 @@ export function ProductDetailsPage({
 
                 <div className="mb-6">
                     <div className="flex items-baseline gap-2">
-                        <span className="text-4xl font-display font-bold text-slate-900 tabular-nums">${unitPrice.toFixed(2)}</span>
+                        <span className="text-4xl font-display font-bold text-ink tabular-nums">${unitPrice.toFixed(2)}</span>
                         <span className="text-slate-400 text-xs font-bold uppercase">USD · One-time purchase</span>
                     </div>
-                    {etaLine(product.deliveryEtaHours) ? (
-                        <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-slate-500">
-                            <Clock size={13} className="text-primary-600" /> {etaLine(product.deliveryEtaHours)}
-                        </p>
-                    ) : null}
-                    {/* Fulfilment type + warranty (fulfilment types build) */}
-                    <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-slate-500">
-                        {fulfilment === "instant" ? (
-                            <><Zap size={13} className="text-primary-600" /> {dInfo.line}</>
-                        ) : fulfilment === "service" ? (
-                            <><MessageSquare size={13} className="text-primary-600" /> {dInfo.line}</>
-                        ) : (
-                            <><Clock size={13} className="text-primary-600" /> {dInfo.line}</>
-                        )}
-                    </p>
-                    {warrantyDays ? (
-                        <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1 text-[11px] font-bold">
-                            <ShieldCheck size={13} /> {`${warrantyDays}-day warranty`}
-                        </span>
-                    ) : null}
+                    {/* Offer meta block (premium redesign spec 4.3):
+                        the offer's facts as one quiet divided list —
+                        type, delivery (F-27: every delivery statement
+                        derives from dInfo), warranty — instead of loose
+                        lines and a floating chip. */}
+                    <dl className="mt-4 divide-y divide-slate-100 border-y border-slate-100 text-[13px]">
+                        <div className="flex items-center justify-between gap-4 py-2.5">
+                            <dt className="font-semibold text-slate-400">Type</dt>
+                            <dd className="font-bold text-slate-700">{product.category === "Streaming" ? "Subscription" : "Account"}</dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-4 py-2.5">
+                            <dt className="font-semibold text-slate-400">Delivery</dt>
+                            <dd className="font-bold text-slate-700 text-right">
+                                {dInfo.label}
+                                {etaLine(product.deliveryEtaHours) ? <span className="text-slate-500 font-semibold"> · {etaLine(product.deliveryEtaHours)}</span> : null}
+                            </dd>
+                        </div>
+                        {warrantyDays ? (
+                            <div className="flex items-center justify-between gap-4 py-2.5">
+                                <dt className="font-semibold text-slate-400">Warranty</dt>
+                                <dd className="font-bold text-emerald-700 flex items-center gap-1.5">
+                                    <ShieldCheck size={13} /> {`${warrantyDays}-day warranty`}
+                                </dd>
+                            </div>
+                        ) : null}
+                    </dl>
+                    <p className="mt-3 text-[12px] font-semibold text-slate-500 leading-relaxed">{dInfo.line}</p>
                 </div>
 
                 {/* Variant selector (P2) — the reference design's
@@ -590,6 +603,20 @@ export function ProductDetailsPage({
                     </div>
                 </div>
 
+                {/* Account-handling note (spec 4.3): account products
+                    are shared credentials, not codes — the one warning
+                    a buyer must see BEFORE paying, in the buy box.
+                    Service products are set up by the store instead, so
+                    the note does not apply to them. */}
+                {fulfilment !== "service" && stockCap > 0 && (
+                    <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5">
+                        <AlertCircle size={17} className="text-amber-600 shrink-0 mt-0.5" />
+                        <p className="text-[12.5px] font-semibold text-amber-800 leading-relaxed">
+                            This is an account, not a code. Login details are delivered to your order vault after payment — please don&apos;t change the account&apos;s email or password unless the description says you may.
+                        </p>
+                    </div>
+                )}
+
                 <div className="flex flex-col gap-4 mb-6">
                     {stockCap <= 0 ? (
                         <span className="w-full bg-slate-100 text-slate-400 font-bold py-5 rounded-2xl flex items-center justify-center gap-3 text-sm uppercase tracking-widest cursor-not-allowed">
@@ -647,6 +674,20 @@ export function ProductDetailsPage({
             <div className="order-6"><SellerTrustCard /></div>
           </div>
         </div>
+
+        {/* Related items (premium redesign spec 4.3): same-category
+            products as the standard card grid — the store's own card
+            component, real catalog data from the server page. */}
+        {related.length > 0 && (
+          <section className="mt-12" aria-label="Related items">
+            <h2 className="text-[20px] leading-[26px] font-bold text-ink tracking-tight mb-5">Related Items</h2>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
+              {related.map((p) => (
+                <ProductCard key={p.id} item={toFeaturedItem(p)} />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Sticky buy bar (WS2-F9/WS9-F6) — price + Buy Now stay one tap

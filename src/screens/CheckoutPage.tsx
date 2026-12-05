@@ -212,6 +212,17 @@ export function CheckoutPage() {
     }
   }
 
+  // Step 1 → 2 transition (premium redesign spec 4.4): extracted so the
+  // in-page Continue button and the mobile sticky pay bar run the exact
+  // same validation — one behaviour, two surfaces.
+  const continueToPayment = () => {
+    if (isService && missingIntake.length > 0) {
+      toast.error(`Please fill in the required service details: ${missingIntake.map((f) => f.label).join(", ")}`);
+      return;
+    }
+    setStep(2);
+  };
+
   const handlePlaceOrder = async () => {
     if (isService && missingIntake.length > 0) {
       toast.error(`Please fill in the required service details: ${missingIntake.map((f) => f.label).join(", ")}`);
@@ -522,13 +533,7 @@ export function CheckoutPage() {
                   )}
                   <button
                     disabled={outOfStock}
-                    onClick={() => {
-                      if (isService && missingIntake.length > 0) {
-                        toast.error(`Please fill in the required service details: ${missingIntake.map((f) => f.label).join(", ")}`);
-                        return;
-                      }
-                      setStep(2);
-                    }}
+                    onClick={continueToPayment}
                     className="btn-primary w-full py-4 text-xs font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-2 disabled:opacity-40"
                   >
                     {isFree ? <>Continue — Free Order <ChevronRight size={16} /></> : <>Continue to Payment <ChevronRight size={16} /></>}
@@ -635,6 +640,14 @@ export function CheckoutPage() {
                       </p>
                     )}
                   </div>
+                  {/* Escrow microcopy at the point of decision (premium
+                      redesign spec 4.4, G2G/Z2U pattern): the promise sits
+                      directly above the Pay button, not on a marketing
+                      page the buyer may never have read. */}
+                  <p className="flex items-start gap-1.5 text-[11px] font-semibold text-slate-500 leading-relaxed">
+                    <ShieldCheck size={14} className="text-primary-600 shrink-0 mt-px" />
+                    Your payment is held in escrow until you confirm delivery.
+                  </p>
                   <button
                     disabled={processing || outOfStock}
                     onClick={handlePlaceOrder}
@@ -680,6 +693,48 @@ export function CheckoutPage() {
           )}
         </AnimatePresence>
       </div>
+
+      {/* Mobile sticky pay bar (premium redesign spec 4.4): steps 1–2
+          keep the total and the primary action in thumb reach, in the
+          same floating-pill language as the product page's buy bar —
+          the tab bar steps aside on /checkout/*, so this bar owns the
+          bottom of the screen. The spacer keeps the page end clear of
+          the fixed bar. Desktop keeps the in-page buttons only. */}
+      {step < 3 && !outOfStock && (
+        <>
+          <div className="h-32 lg:hidden" aria-hidden="true" />
+          <div className="fixed inset-x-4 bottom-4 z-40 lg:hidden rounded-[1.75rem] border border-white/60 bg-white/90 backdrop-blur-md px-5 py-3.5 shadow-popover">
+            {step === 2 && (
+              <p className="mb-2.5 flex items-center justify-center gap-1.5 text-center text-[11px] font-semibold text-slate-500 leading-snug">
+                <ShieldCheck size={13} className="text-primary-600 shrink-0" />
+                Held in escrow until you confirm delivery.
+              </p>
+            )}
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 shrink-0">
+                <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400 leading-none">Total</div>
+                <div className="font-display text-xl font-bold text-slate-900 leading-tight tabular-nums">${total.toFixed(2)}</div>
+              </div>
+              {step === 1 ? (
+                <button
+                  onClick={continueToPayment}
+                  className="btn-primary flex-1 h-12 rounded-2xl flex items-center justify-center gap-2 text-[12px] font-bold uppercase tracking-widest"
+                >
+                  {isFree ? <>Continue — Free Order <ChevronRight size={16} /></> : <>Continue to Payment <ChevronRight size={16} /></>}
+                </button>
+              ) : (
+                <button
+                  disabled={processing}
+                  onClick={handlePlaceOrder}
+                  className="btn-primary flex-1 h-12 rounded-2xl flex items-center justify-center gap-2 text-[12px] font-bold uppercase tracking-widest disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {processing ? <><Loader2 size={16} className="animate-spin" /> Processing...</> : isFree ? <><Gift size={16} /> Place Free Order</> : <><Wallet size={16} /> Pay ${total.toFixed(2)}</>}
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

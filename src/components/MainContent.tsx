@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, ThumbsUp, MinusCircle, Zap, Star, TrendingUp, Award, AlertCircle, Check, Briefcase, SlidersHorizontal } from "lucide-react";
+import { Search, ThumbsUp, MinusCircle, Zap, Star, TrendingUp, AlertCircle, Check, Briefcase, SlidersHorizontal, ShieldCheck, X } from "lucide-react";
 import { deliveryInfo } from "../lib/fulfilment";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import Link from "next/link";
@@ -10,7 +10,7 @@ import { db } from "../lib/dbclient";
 import { auth } from "../lib/auth-client";
 import { ProductImage } from "./ProductImage";
 
-interface FeaturedItem {
+export interface FeaturedItem {
   id: string;
   title: string;
   /** REAL units sold in this store (paid orders) — never the imported
@@ -48,7 +48,7 @@ function RatingRow({ rating, className = "" }: { rating?: { count: number; avera
   );
 }
 
-const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
+export const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
     const router = useRouter();
 
     const handleCardClick = (e: React.MouseEvent) => {
@@ -58,41 +58,49 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
         router.push(`/product/${item.id}`);
     };
 
+    const outOfStock = item.stock !== undefined && item.stock <= 0;
+
     return (
     <div
       onClick={handleCardClick}
-      className="group relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-slate-900/[0.06] bg-white shadow-card transition-all duration-300 hover:-translate-y-1 hover:border-primary-500/40 hover:shadow-card-hover hover:ring-1 hover:ring-primary-500/25 active:scale-[0.99] cursor-pointer"
+      className="group relative flex h-full flex-col overflow-hidden rounded-card border border-slate-900/[0.06] bg-white shadow-card transition-all duration-300 hover:-translate-y-1 hover:border-primary-500/40 hover:shadow-card-hover hover:ring-1 hover:ring-primary-500/25 active:scale-[0.99] cursor-pointer"
     >
-      {/* Cover — inset on a soft mint mat (reference design): the
-          artwork floats inside the card on rounded corners instead of
-          bleeding to the edges. 16/10 so the card composes at any
-          column width. */}
-      <div className="p-2.5 pb-0 shrink-0">
-        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[1.25rem] bg-gradient-to-br from-primary-50 to-teal-50 ring-1 ring-slate-900/[0.04]">
+      {/* Cover — Eneba template (premium redesign, 2026-12-05): square
+          1:1 real cover art bleeding to the card edges, platform pill
+          top-left, the product's badge pill top-right. Covers are
+          served square (or centre-safe) by /api/cover, so the 1:1
+          crop never cuts the artwork's subject. */}
+      <div className="relative aspect-square w-full shrink-0 overflow-hidden bg-gradient-to-br from-primary-50 to-teal-50">
          <ProductImage
             src={item.image}
             alt={item.title}
             loading="lazy"
-            className="h-full w-full object-cover transform transition-transform duration-700 group-hover:scale-[1.06]"
+            className="h-full w-full object-cover transform transition-transform duration-700 group-hover:scale-[1.05]"
          />
 
+         {item.category && (
+            <div className="absolute top-2.5 left-2.5 max-w-[70%] truncate bg-white/95 text-ink text-[10px] px-2.5 py-1 font-bold shadow-sm backdrop-blur z-10 rounded-full uppercase tracking-wider">
+                {item.category}
+            </div>
+         )}
          {item.badge && (
-            <div className="absolute top-3 right-3 bg-primary-600 text-white text-[9px] px-2.5 py-1 font-bold shadow-lg ring-1 ring-white/40 backdrop-blur z-10 rounded-full uppercase tracking-wider">
+            <div className="absolute top-2.5 right-2.5 bg-primary-600 text-white text-[9px] px-2.5 py-1 font-bold shadow-lg ring-1 ring-white/40 backdrop-blur z-10 rounded-full uppercase tracking-wider">
                 {item.badge}
             </div>
          )}
-        </div>
+         {outOfStock && (
+            <div className="absolute inset-x-0 bottom-0 bg-slate-900/70 text-white text-[10px] font-bold uppercase tracking-widest text-center py-1.5 backdrop-blur-[2px] z-10">
+                Out of Stock
+            </div>
+         )}
       </div>
 
-      {/* Content — compact rhythm: the card's job is to be scanned in a
-          dense grid, so padding/type step down from the old showcase
-          sizing while every element (category, title, delivery badges,
-          sold-by, price, sold count, quantity, Buy Now) stays. */}
-      <div className="flex flex-1 flex-col p-3 sm:p-4">
-        {item.category && (
-            <div className="text-[10px] text-primary-600 font-bold uppercase tracking-[0.14em] mb-1 truncate">{item.category}</div>
-        )}
-        <h3 className="text-[13px] sm:text-sm font-display font-semibold text-slate-900 line-clamp-2 group-hover:text-primary-700 transition-colors leading-snug" title={item.title}>
+      {/* Content — the benchmark template and nothing else: title
+          (15px, 2-line clamp), the real rating row, the buyer-benefit
+          delivery chip, then the price row pinned to the card foot so
+          grid rows align. */}
+      <div className="flex flex-1 flex-col p-3 sm:p-3.5">
+        <h3 className="text-[15px] font-semibold text-ink line-clamp-2 group-hover:text-primary-700 transition-colors leading-5" title={item.title}>
           {item.title}
         </h3>
         {/* Real review aggregate (reviews table) — the row exists only
@@ -132,41 +140,39 @@ const ProductCard: React.FC<{ item: FeaturedItem }> = ({ item }) => {
         {/* Price row: the figure needs no "Price" label (benchmark
             fix, 2026-12-05 — the label was scaffolding text on the
             live card); the right side carries the offer's real sold
-            count as quiet social proof. */}
-        <div className="mt-3 flex items-end justify-between gap-2">
-            <div>
-                <div className="font-display font-bold text-slate-900 text-xl sm:text-2xl leading-none flex items-baseline gap-0.5 tabular-nums">
-                    <span className="text-primary-600 text-sm">$</span>
-                    {item.price.toFixed(2)}
-                </div>
+            count as quiet social proof. Pinned to the card foot
+            (mt-auto) so prices align across a grid row. Price type is
+            the spec's: 17px / 800 / primary, tabular figures. */}
+        <div className="mt-auto pt-3 flex items-end justify-between gap-2">
+            <div className="text-[17px] font-extrabold text-primary-600 leading-none tabular-nums">
+                ${item.price.toFixed(2)}
             </div>
             {item.sold > 0 && (
                 <div className="flex items-center gap-1.5 text-slate-400 pb-0.5">
                     <TrendingUp className="w-3.5 h-3.5 text-primary-500" />
-                    <span className="text-[11px] font-semibold whitespace-nowrap">{item.sold} sold</span>
+                    <span className="text-[11px] font-semibold whitespace-nowrap tabular-nums">{item.sold} sold</span>
                 </div>
             )}
         </div>
 
-        {/* Buy Button — a full-width 44px Buy Now. There is NO
-            quantity stepper on the card (benchmark fix, 2026-12-05):
+        {/* Buy Now — desktop only (premium redesign, 2026-12-05): the
+            benchmark card template carries nothing below the price row
+            on mobile, where the whole card is the tap target and the
+            product page's sticky buy bar owns the purchase. There is
+            NO quantity stepper on the card (benchmark fix, 2026-12-05):
             a stray "1" on every listing card was scaffolding noise —
             quantity is chosen on the checkout page, which owns it. */}
-        <div className="mt-3 pt-3 border-t border-slate-100 relative z-20">
-            {item.stock !== undefined && item.stock <= 0 ? (
-              <span className="mt-2 w-full h-11 bg-slate-100 text-slate-400 text-[11px] font-bold uppercase tracking-widest rounded-xl flex items-center justify-center gap-2 cursor-not-allowed">
-                Out of Stock
-              </span>
-            ) : (
-              <Link
-                href={`/checkout/${item.id}`}
-                className="btn-primary mt-2 w-full h-11 text-[11px] font-bold uppercase tracking-widest rounded-xl flex items-center justify-center gap-2 group/btn"
-              >
-                Buy Now
-                <Zap className="w-3.5 h-3.5 group-hover/btn:translate-x-1 transition-transform fill-current" />
-              </Link>
-            )}
-        </div>
+        {!outOfStock && (
+          <div className="mt-3 hidden sm:block relative z-20">
+            <Link
+              href={`/checkout/${item.id}`}
+              className="btn-primary w-full h-11 text-[11px] font-bold uppercase tracking-widest rounded-xl flex items-center justify-center gap-2 group/btn"
+            >
+              Buy Now
+              <Zap className="w-3.5 h-3.5 group-hover/btn:translate-x-1 transition-transform fill-current" />
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -219,7 +225,7 @@ function SplitTitle({ title, accentClassName }: { title: string; accentClassName
   );
 }
 
-function toFeaturedItem(p: StoreProduct): FeaturedItem {
+export function toFeaturedItem(p: StoreProduct): FeaturedItem {
   return {
     id: p.id,
     title: p.title,
@@ -232,6 +238,18 @@ function toFeaturedItem(p: StoreProduct): FeaturedItem {
     fulfilmentType: p.fulfilmentType,
     rating: p.rating ?? null,
   };
+}
+
+/** Subscription length in months, parsed from the product title —
+ *  the catalog carries durations in titles ("… — 3 Months",
+ *  "CapCut Pro 12-Month Account", "1 year"), there is no structured
+ *  duration column. Returns null when the title states no duration;
+ *  such products appear only under the "All durations" chip. */
+function durationMonths(title: string): number | null {
+  const m = title.match(/(\d+)\s*-?\s*(months?|years?|yrs?)\b/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return m[2].toLowerCase().startsWith("y") ? n * 12 : n;
 }
 
 /** The real delivery modes a product can have (products.fulfilment_type).
@@ -293,6 +311,13 @@ export function MainContent({
   // Filters button below md (always visible on md+, where the class
   // swap below is overridden by md:block).
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Home category tiles (redesign spec 4.1): the home shows the top 8
+  // tiles; the rest are one tap away behind "View all categories".
+  const [showAllCats, setShowAllCats] = useState(false);
+  // Category-view sort + duration filter (redesign spec 4.2) — purely
+  // client-side over the products already loaded for the view.
+  const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "sold" | "rating">("featured");
+  const [durationSel, setDurationSel] = useState<number | null>(null);
   // Reviews paging (F-23): reveal loaded reviews in steps; the button
   // disappears once everything loaded is on screen.
   const [reviewsShown, setReviewsShown] = useState(4);
@@ -347,7 +372,13 @@ export function MainContent({
   const featuredItems = useMemo(() => {
     // WS7-10: the featured rail never leads with a product that cannot
     // be bought — out-of-stock items are skipped, not showcased.
-    return allProducts.filter((p) => (p.stock ?? 0) > 0).slice(0, 3);
+    // Premium redesign (2026-12-05): this section is the home page's
+    // Best Sellers grid, so it ranks by the store's REAL sold counts
+    // and shows a full grid (8) instead of a 3-item rail.
+    return allProducts
+      .filter((p) => (p.stock ?? 0) > 0)
+      .sort((a, b) => b.sold - a.sold)
+      .slice(0, 8);
   }, [allProducts]);
 
   const trendingItems = useMemo(() => {
@@ -376,6 +407,16 @@ export function MainContent({
     return counts;
   }, [allProducts]);
   const reviews = useMemo(() => dbReviews, [dbReviews]);
+
+  // Reviews-wall aggregate (spec 4.1, Z2U pattern): the average and
+  // the positive share of the reviews actually loaded — real numbers
+  // from the reviews table, never a marketing figure.
+  const reviewAgg = useMemo(() => {
+    if (reviews.length === 0) return null;
+    const avg = reviews.reduce((a: number, r: any) => a + (Number(r.rating) || 0), 0) / reviews.length;
+    const positive = reviews.filter((r: any) => (Number(r.rating) || 0) >= 4).length;
+    return { avg, pct: Math.round((positive / reviews.length) * 100), count: reviews.length };
+  }, [reviews]);
 
   const products = useMemo(() => {
     let filtered = allProducts;
@@ -436,6 +477,37 @@ export function MainContent({
     kindDefaultAppliedFor.current = selectedCategory;
   }, [selectedCategory, products, loading, searchQuery]);
 
+  // Sort + duration are per-category-view state (spec 4.2): entering a
+  // different category starts from its own full, unsorted list.
+  useEffect(() => {
+    setDurationSel(null);
+    setSortBy("featured");
+  }, [selectedCategory]);
+
+  // Durations actually present in this category view (for the spec
+  // 4.2 duration chips) and the view's REAL aggregate rating (for the
+  // category header block) — both derived from the loaded products.
+  const presentDurations = useMemo(() => {
+    const set = new Set<number>();
+    for (const p of products) {
+      const d = durationMonths(p.title);
+      if (d !== null) set.add(d);
+    }
+    return [...set].sort((a, b) => a - b);
+  }, [products]);
+
+  const categoryRating = useMemo(() => {
+    let count = 0;
+    let weighted = 0;
+    for (const p of products) {
+      if (p.rating && p.rating.count > 0) {
+        count += p.rating.count;
+        weighted += p.rating.average * p.rating.count;
+      }
+    }
+    return count > 0 ? { count, average: weighted / count } : null;
+  }, [products]);
+
   // The category grid after every filter is applied (F-05). Products
   // without delivery metadata count as "manual" (the schema default).
   // "Subscriptions" means the Streaming category — the store's only
@@ -455,17 +527,43 @@ export function MainContent({
     if (deliverySel.length > 0) {
       list = list.filter((p) => deliverySel.includes(p.fulfilmentType ?? "manual"));
     }
+    if (durationSel !== null) {
+      list = list.filter((p) => durationMonths(p.title) === durationSel);
+    }
+    // Sort (spec 4.2) — client-side over the loaded list only; the
+    // default keeps the store's own display order untouched.
+    switch (sortBy) {
+      case "price-asc":
+        list = [...list].sort((a, b) => a.price - b.price);
+        break;
+      case "price-desc":
+        list = [...list].sort((a, b) => b.price - a.price);
+        break;
+      case "sold":
+        list = [...list].sort((a, b) => b.sold - a.sold);
+        break;
+      case "rating":
+        list = [...list].sort(
+          (a, b) =>
+            (b.rating?.average ?? -1) - (a.rating?.average ?? -1) ||
+            (b.rating?.count ?? 0) - (a.rating?.count ?? 0),
+        );
+        break;
+      default:
+        break;
+    }
     return list;
-  }, [products, kindTab, nameFilter, priceMin, priceMax, deliverySel]);
+  }, [products, kindTab, nameFilter, priceMin, priceMax, deliverySel, durationSel, sortBy]);
 
   const filtersActive =
-    nameFilter.trim() !== "" || priceMin !== "" || priceMax !== "" || deliverySel.length > 0;
+    nameFilter.trim() !== "" || priceMin !== "" || priceMax !== "" || deliverySel.length > 0 || durationSel !== null;
 
   const clearFilters = () => {
     setNameFilter("");
     setPriceMin("");
     setPriceMax("");
     setDeliverySel([]);
+    setDurationSel(null);
   };
 
   const toggleDelivery = (id: string) =>
@@ -545,10 +643,7 @@ export function MainContent({
              </div>
              <div className="flex items-center justify-between mb-8 pb-4 border-b border-slate-200">
                 <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-primary-600">
-                        <Search className="w-5 h-5 text-white" />
-                    </div>
-                    <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight">Search <span className="text-primary-600">Results</span></h2>
+                    <h2 className="text-[20px] leading-[26px] font-bold text-ink tracking-tight">Search <span className="text-primary-600">Results</span></h2>
                 </div>
                 <div className="text-xs font-bold text-slate-400 uppercase tracking-widest">
                     Found{" "}<span className="text-primary-600">{products.length}</span>{" "}Matching Offers
@@ -588,11 +683,10 @@ export function MainContent({
             style={{ order: orderOf("featured") }}
           >
             <div className="mb-12">
-                <div className="flex items-center gap-3 mb-6">
-                    <div className="p-2.5 rounded-xl bg-primary-600">
-                        <TrendingUp className="w-5 h-5 text-white" />
-                    </div>
-                    <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.featured.title} accentClassName="text-primary-600" /></h2>
+                {/* Section header per spec 4.0: H2 20/26 700 in ink,
+                    no icon furniture competing with the products. */}
+                <div className="flex items-end justify-between gap-3 mb-5">
+                    <h2 className="text-[20px] leading-[26px] font-bold text-ink tracking-tight"><SplitTitle title={sections.featured.title} accentClassName="text-primary-600" /></h2>
                 </div>
                 <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
                 {featuredItems.map((item) => (
@@ -612,11 +706,8 @@ export function MainContent({
             style={{ order: orderOf("trending") }}
           >
             <div className="mb-12">
-                <div className="flex items-center gap-3 mb-6">
-                    <div className="p-2.5 rounded-xl bg-gradient-to-br from-teal-500 to-primary-600 shadow-cta">
-                        <Zap className="w-5 h-5 text-white" />
-                    </div>
-                    <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.trending.title} accentClassName="text-teal-600" /></h2>
+                <div className="flex items-end justify-between gap-3 mb-5">
+                    <h2 className="text-[20px] leading-[26px] font-bold text-ink tracking-tight"><SplitTitle title={sections.trending.title} accentClassName="text-teal-600" /></h2>
                 </div>
                 <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
                 {trendingItems.map((item) => (
@@ -632,16 +723,15 @@ export function MainContent({
           (toggleable + orderable); in a category view it is the product
           listing itself and always renders. */}
       {!searchQuery && (selectedCategory !== 'All' || sections.categories.enabled) && (
-        <div className="bg-white rounded-[1.75rem] border border-slate-900/[0.07] p-4 sm:p-6 lg:p-8 mb-12 relative overflow-hidden shadow-panel" style={{ order: orderOf("categories") }}>
-          <div className="absolute top-0 right-0 w-64 h-64 bg-primary-600/5 blur-[100px] rounded-full pointer-events-none"></div>
+        <div className="bg-white rounded-[1.75rem] border border-slate-900/[0.07] p-4 sm:p-6 lg:p-8 mb-12 relative shadow-panel" style={{ order: orderOf("categories") }}>
+          {/* (The decorative blur blob that used to sit here is gone:
+              the panel no longer clips overflow, which the category
+              view's sticky toolbar requires to stick.) */}
           
           {selectedCategory === 'All' ? (
             <>
-                <div className="flex items-center gap-3 mb-8">
-                    <div className="p-2.5 rounded-xl bg-primary-600">
-                        <Award className="w-5 h-5 text-white" />
-                    </div>
-                    <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.categories.title} accentClassName="text-primary-600" /></h2>
+                <div className="flex items-end justify-between gap-3 mb-6">
+                    <h2 className="text-[20px] leading-[26px] font-bold text-ink tracking-tight"><SplitTitle title={sections.categories.title} accentClassName="text-primary-600" /></h2>
                 </div>
 
                 {/* The old underline tab row ('Accounts / Items / Money /
@@ -649,41 +739,49 @@ export function MainContent({
                     exist in the catalog — category navigation is the
                     real pill row above the catalog now. */}
 
-                {/* F-06: bound to the same SearchContext the header
-                    modal drives, so this box and the modal behave
-                    identically. Typing switches to the Search Results
-                    view, where the query stays editable. */}
-                <div className="relative mb-10 group">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-300 group-focus-within:text-primary-600 transition-colors" />
-                    <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search across all premium accounts..."
-                        className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-4 pl-12 pr-6 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 focus:bg-white transition-all duration-300 shadow-sm"
-                    />
-                </div>
+                {/* Premium redesign (2026-12-05, Adopt #3): ONE search
+                    field per screen — the hero field on home, the header
+                    elsewhere. The duplicate in-panel search box that
+                    used to live here is gone; the Search Results view
+                    keeps its own editable box (F-06 behaviour there is
+                    unchanged). */}
 
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-12">
-                    {categories.map((cat, idx) => {
+                {/* Category tiles (spec 4.1): visual tiles, top 8 on the
+                    home with a "View all" tile — the full set is one tap
+                    away, never a 29-item dump pushing products down. */}
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 mb-12">
+                    {(showAllCats ? categories : categories.slice(0, 8)).map((cat, idx) => {
                         const count = categoryCounts.get(cat.name) ?? 0;
                         return (
                         <div
                             key={cat.id || idx}
                             onClick={() => handleCategoryClick(cat.name)}
-                            className="bg-white border border-slate-900/[0.06] rounded-2xl p-5 flex flex-col items-center justify-center text-center hover:-translate-y-0.5 hover:border-primary-500/40 hover:shadow-card transition-all duration-300 cursor-pointer relative group min-h-28 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                            className="bg-white border border-slate-900/[0.06] rounded-card overflow-hidden hover:-translate-y-0.5 hover:border-primary-500/40 hover:shadow-card-hover transition-all duration-300 cursor-pointer group shadow-card text-left"
                         >
-                            {/* Mint initial tile (WS12): every category
-                                gets a real visual mark — its initials on
-                                the brand gradient — instead of bare text. */}
-                            <span className="mb-2.5 w-11 h-11 rounded-2xl bg-gradient-to-br from-primary-500 to-teal-500 text-white flex items-center justify-center font-display font-bold text-sm tracking-wide shadow-cta group-hover:scale-105 transition-transform" aria-hidden>
+                            {/* Art band: the category's initials on the
+                                brand gradient — one consistent art style
+                                for every tile (spec 4.0 imagery rule). */}
+                            <span className="h-16 sm:h-20 bg-gradient-to-br from-primary-500 via-emerald-500 to-teal-500 flex items-center justify-center font-display font-extrabold text-white text-xl tracking-wide group-hover:scale-[1.03] transition-transform" aria-hidden>
                                 {cat.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w: string) => w.charAt(0)).join("").toUpperCase()}
                             </span>
-                            <span className="text-xs font-semibold text-slate-900 group-hover:text-primary-600 transition-colors uppercase tracking-widest">{cat.name}</span>
-                            <span className="mt-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400 bg-slate-100 group-hover:bg-primary-50 group-hover:text-primary-700 px-2 py-0.5 rounded-full transition-colors">{count} {count === 1 ? "product" : "products"}</span>
+                            <span className="block p-3">
+                                <span className="block text-[13px] font-bold text-ink group-hover:text-primary-700 transition-colors truncate">{cat.name}</span>
+                                <span className="block mt-0.5 text-[11px] font-semibold text-mist tabular-nums">{count} {count === 1 ? "product" : "products"}</span>
+                            </span>
                         </div>
                         );
                     })}
+                    {categories.length > 8 && (
+                        <button
+                            type="button"
+                            onClick={() => setShowAllCats((v) => !v)}
+                            aria-expanded={showAllCats}
+                            className="rounded-card border border-dashed border-primary-300 bg-primary-50/60 min-h-[7.5rem] flex flex-col items-center justify-center gap-1.5 text-primary-700 hover:bg-primary-50 hover:border-primary-400 transition-all duration-300 active:scale-[0.99]"
+                        >
+                            <span className="text-[13px] font-bold">{showAllCats ? "Show less" : `View all ${categories.length} categories`}</span>
+                            <span className="text-[11px] font-semibold text-primary-500">{showAllCats ? "Back to the top categories" : "Every category in the store"}</span>
+                        </button>
+                    )}
                 </div>
 
                 {/* Category Wise Products */}
@@ -694,7 +792,7 @@ export function MainContent({
                         <div key={cat.name} className="mb-12 last:mb-0">
                             <div className="flex justify-between items-end mb-6">
                                 <div>
-                                    <h3 className="text-xl font-display font-bold text-slate-900 mb-1">{cat.name}</h3>
+                                    <h3 className="text-[17px] font-bold text-ink mb-1">{cat.name}</h3>
                                     <div className="h-1 w-12 bg-gradient-to-r from-primary-500 to-teal-400 rounded-full"></div>
                                 </div>
                                 <button 
@@ -718,37 +816,122 @@ export function MainContent({
             <div className="flex flex-col gap-6">
                 {/* Category pills — switch categories without going back. */}
                 {categoryPills}
-                {/* Results header — full width, so on mobile the products
-                    lead and the filters collapse behind the Filters
-                    button instead of filling the first screen. */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100">
+                {/* Category header block (spec 4.2, G2G pattern): the
+                    category name as the page H1, its product count, the
+                    category's REAL aggregate rating, and the one-line
+                    escrow note — trust stated where the buying starts. */}
+                <div>
                     <button
                         onClick={() => handleCategoryClick('All')}
-                        className="min-h-[44px] text-xs font-bold text-slate-400 hover:text-primary-600 flex items-center gap-2 uppercase tracking-widest transition-colors group"
+                        className="min-h-[44px] -mt-2 text-xs font-bold text-slate-400 hover:text-primary-600 flex items-center gap-2 uppercase tracking-widest transition-colors group"
                     >
                         <div className="p-1.5 bg-slate-100 rounded-lg group-hover:bg-primary-50 transition-colors">
                             <TrendingUp className="w-3.5 h-3.5 rotate-[-90deg]" />
                         </div>
                         Back to Store
                     </button>
-                    <div className="flex items-center gap-3">
-                        <div className="text-xs font-bold text-slate-300 uppercase tracking-widest">
-                            Showing{" "}<span className="text-slate-900">{visibleProducts.length}</span>{" "}Results
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => setFiltersOpen((v) => !v)}
-                            aria-expanded={filtersOpen}
-                            className="md:hidden min-h-[44px] px-4 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-bold uppercase tracking-widest text-slate-600 shadow-sm"
-                        >
-                            <SlidersHorizontal className="w-4 h-4 text-primary-600" />
-                            Filters{filtersActive ? ` (${(nameFilter.trim() ? 1 : 0) + (priceMin || priceMax ? 1 : 0) + deliverySel.length})` : ""}
-                        </button>
+                    <h1 className="text-2xl sm:text-[1.7rem] font-display font-extrabold text-ink tracking-tight leading-tight">{selectedCategory}</h1>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] font-semibold text-mist">
+                        <span className="tabular-nums">{products.length} {products.length === 1 ? "product" : "products"}</span>
+                        {categoryRating && (
+                            <span className="flex items-center gap-1.5" aria-label={`Rated ${categoryRating.average.toFixed(1)} out of 5 from ${categoryRating.count} reviews`}>
+                                <span className="flex gap-0.5">
+                                    {[1, 2, 3, 4, 5].map((i) => (
+                                        <Star key={i} className={`w-3.5 h-3.5 ${i <= Math.round(categoryRating.average) ? "text-amber-400 fill-current" : "text-slate-200 fill-current"}`} />
+                                    ))}
+                                </span>
+                                <span className="text-slate-700 font-bold tabular-nums">{categoryRating.average.toFixed(1)}</span>
+                                <span className="tabular-nums">({categoryRating.count} {categoryRating.count === 1 ? "review" : "reviews"})</span>
+                            </span>
+                        )}
                     </div>
+                    <p className="mt-2.5 flex items-center gap-1.5 text-[12px] font-semibold text-primary-700">
+                        <ShieldCheck className="w-4 h-4 text-primary-600 shrink-0" />
+                        Payments are held in escrow until you confirm delivery.
+                    </p>
+                </div>
+                {/* Sticky toolbar (spec 4.2): result count, Sort and
+                    Filter stay pinned under the site header while the
+                    grid scrolls; the duration chips ride in a second
+                    row. Negative margins stretch it across the panel's
+                    padding so it reads as one bar. */}
+                <div className="sticky top-[124px] lg:top-16 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-white/95 backdrop-blur border-y border-slate-100">
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="text-xs font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">
+                            Showing{" "}<span className="text-slate-900 tabular-nums">{visibleProducts.length}</span>{" "}Results
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <label className="sr-only" htmlFor="aso-sort">Sort products</label>
+                            <select
+                                id="aso-sort"
+                                value={sortBy}
+                                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                                className="field rounded-xl pl-3 pr-2 py-2.5 min-h-[44px] text-xs font-bold text-slate-700 max-w-[10.5rem]"
+                            >
+                                <option value="featured">Sort: Featured</option>
+                                <option value="price-asc">Price: Low to High</option>
+                                <option value="price-desc">Price: High to Low</option>
+                                <option value="sold">Best Selling</option>
+                                <option value="rating">Top Rated</option>
+                            </select>
+                            <button
+                                type="button"
+                                onClick={() => setFiltersOpen((v) => !v)}
+                                aria-expanded={filtersOpen}
+                                className="md:hidden min-h-[44px] px-4 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-bold uppercase tracking-widest text-slate-600 shadow-sm shrink-0"
+                            >
+                                <SlidersHorizontal className="w-4 h-4 text-primary-600" />
+                                Filters{filtersActive ? ` (${(nameFilter.trim() ? 1 : 0) + (priceMin || priceMax ? 1 : 0) + deliverySel.length + (durationSel !== null ? 1 : 0)})` : ""}
+                            </button>
+                        </div>
+                    </div>
+                    {presentDurations.length > 1 && (
+                        <div className="flex gap-2 overflow-x-auto scrollbar-hide mt-3 pb-0.5 -mx-1 px-1" role="group" aria-label="Filter by duration">
+                            {[{ d: null as number | null, label: "All durations" }, ...presentDurations.map((d) => ({ d: d as number | null, label: d === 12 ? "12 months" : `${d} ${d === 1 ? "month" : "months"}` }))].map(({ d, label }) => {
+                                const active = durationSel === d;
+                                return (
+                                    <button
+                                        key={label}
+                                        type="button"
+                                        onClick={() => setDurationSel(d)}
+                                        aria-pressed={active}
+                                        className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-[12px] font-bold whitespace-nowrap border transition-all active:scale-95 ${
+                                            active
+                                                ? "bg-gradient-to-b from-primary-500 to-primary-700 text-white border-transparent shadow-cta"
+                                                : "bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:text-primary-700"
+                                        }`}
+                                    >
+                                        {label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
                 <div className="flex flex-col md:flex-row gap-8">
-                {/* Left Sidebar Filters — every control is live (F-05) */}
-                <div className={`${filtersOpen ? "block" : "hidden"} md:block w-full md:w-72 shrink-0`}>
+                {/* Mobile filter backdrop (bottom-sheet pattern, spec 4.2) */}
+                {filtersOpen && (
+                    <div className="fixed inset-0 bg-slate-900/40 z-[110] md:hidden" onClick={() => setFiltersOpen(false)} aria-hidden />
+                )}
+                {/* Filters — every control is live (F-05). On mobile this
+                    is a bottom sheet over the backdrop above; on md+ it
+                    is the standing left rail, exactly as before. */}
+                <div className={`${
+                    filtersOpen
+                        ? "fixed inset-x-0 bottom-0 z-[120] max-h-[85vh] overflow-y-auto rounded-t-[1.5rem] bg-white p-5 pb-8 shadow-popover md:static md:z-auto md:max-h-none md:overflow-visible md:rounded-none md:bg-transparent md:p-0 md:shadow-none"
+                        : "hidden"
+                } md:block w-full md:w-72 shrink-0`}>
+                  <div className="flex items-center justify-between mb-5 md:hidden">
+                    <span className="text-sm font-bold text-ink">Filters</span>
+                    <button
+                        type="button"
+                        onClick={() => setFiltersOpen(false)}
+                        aria-label="Close filters"
+                        className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-50"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                  </div>
                   <div className="space-y-8">
                     <div>
                         <h3 className="text-sm font-bold text-slate-900 mb-4 uppercase tracking-widest text-primary-600">Search Offers</h3>
@@ -821,6 +1004,16 @@ export function MainContent({
                         </div>
                     </div>
                   </div>
+                  {/* Bottom-sheet apply row (mobile only): the filters
+                      apply live, this just closes the sheet onto the
+                      results with their live count. */}
+                  <button
+                      type="button"
+                      onClick={() => setFiltersOpen(false)}
+                      className="btn-primary md:hidden w-full mt-6 py-3.5 min-h-[48px] rounded-xl text-[11px] font-bold uppercase tracking-widest"
+                  >
+                      Show {visibleProducts.length} {visibleProducts.length === 1 ? "Result" : "Results"}
+                  </button>
                 </div>
 
                 {/* Right Product Grid */}
@@ -891,16 +1084,21 @@ export function MainContent({
       {/* Customer Reviews — homepage section (CMS: visibility, title, order) */}
       {sections.reviews.enabled && (
       <div className="bg-white rounded-[1.75rem] border border-slate-900/[0.07] p-4 sm:p-6 lg:p-8 mb-12 shadow-panel" style={{ order: orderOf("reviews") }}>
-        <div className="flex justify-between items-center mb-10">
-            <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-primary-600">
-                    <Star className="w-5 h-5 text-primary-600 fill-current" />
+        <div className="flex flex-wrap justify-between items-end gap-4 mb-8">
+            <h2 className="text-[20px] leading-[26px] font-bold text-ink tracking-tight"><SplitTitle title={sections.reviews.title} accentClassName="text-primary-600" /></h2>
+            {reviewAgg && (
+                <div className="flex items-center gap-3" aria-label={`Average rating ${reviewAgg.avg.toFixed(1)} out of 5, ${reviewAgg.pct}% positive, from ${reviewAgg.count} reviews`}>
+                    <span className="font-display text-3xl font-extrabold text-ink leading-none tabular-nums">{reviewAgg.avg.toFixed(1)}</span>
+                    <span>
+                        <span className="flex gap-0.5">
+                            {[1, 2, 3, 4, 5].map((i) => (
+                                <Star key={i} className={`w-3.5 h-3.5 ${i <= Math.round(reviewAgg.avg) ? "text-amber-400 fill-current" : "text-slate-200 fill-current"}`} />
+                            ))}
+                        </span>
+                        <span className="block mt-1 text-[11px] font-bold text-mist uppercase tracking-wider tabular-nums">{reviewAgg.pct}% positive · {reviewAgg.count} reviews</span>
+                    </span>
                 </div>
-                <h2 className="text-2xl sm:text-[1.7rem] font-display font-bold text-slate-900 tracking-tight"><SplitTitle title={sections.reviews.title} accentClassName="text-primary-600" /></h2>
-            </div>
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-widest">
-                <span className="text-primary-600">{reviews.length}</span>{" "}Recent Reviews
-            </div>
+            )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-slate-100 rounded-2xl overflow-hidden border border-slate-100 shadow-sm">

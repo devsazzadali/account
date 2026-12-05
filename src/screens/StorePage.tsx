@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Sidebar } from "../components/Sidebar";
 import { MainContent } from "../components/MainContent";
 import { Banner } from "../components/Banner";
@@ -19,13 +19,28 @@ export function StorePage({
   const [selectedCategory, setSelectedCategory] = useState("All");
   const { searchQuery } = useSearch();
 
+  // Hero "Popular:" chips (spec 4.1): the catalog's real top
+  // categories by product count — derived from the loaded products,
+  // never a hand-written list.
+  const topSearches = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of initialData?.products ?? []) {
+      if (!p.category) continue;
+      counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name]) => name);
+  }, [initialData?.products]);
+
   return (
     <div className="relative flex flex-col">
       {/* Hero — admin-controlled (Storefront CMS); hidden when disabled.
           Full hero on the store home; a slim brand band while browsing
           a category or search results, so offers lead on phones. */}
       {cms.hero.enabled && (
-        <Banner hero={cms.hero} compact={selectedCategory !== "All" || !!searchQuery} />
+        <Banner hero={cms.hero} compact={selectedCategory !== "All" || !!searchQuery} topSearches={topSearches} />
       )}
 
       {/* Shown only while the admin has the store hidden (Hide Shop) */}

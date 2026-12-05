@@ -284,6 +284,7 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
        {/* Summary cards */}
        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
           <SummaryCard
+            gradient
             icon={<Wallet size={22} />}
             label="Wallet Balance"
             value={walletBalance === null ? "—" : `$${walletBalance.toFixed(2)}`}
@@ -323,7 +324,7 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
        <AnnouncementsCard />
 
        {/* Recent orders */}
-       <div className="bg-white border border-slate-900/[0.07] rounded-[2.5rem] p-6 md:p-8 shadow-card">
+       <div className="bg-white border border-slate-900/[0.07] rounded-[1.5rem] p-6 md:p-8 shadow-card">
           <div className="flex items-center justify-between mb-6">
              <h3 className="text-xl font-black text-slate-900">Recent Orders</h3>
              <button onClick={() => setActiveTab('orders')} className="text-[12px] font-black text-primary-600 uppercase tracking-widest flex items-center gap-2 hover:underline py-2.5 -my-1 px-1 -mx-1 min-h-[44px]">View All <ArrowRight size={14} /></button>
@@ -387,7 +388,23 @@ function DashboardHome({ profile, user, orders, walletBalance, ticketState, setA
   );
 }
 
-function SummaryCard({ icon, label, value, sub, actionLabel, actionIcon, onAction, valueSmall }: any) {
+function SummaryCard({ icon, label, value, sub, actionLabel, actionIcon, onAction, valueSmall, gradient }: any) {
+  // `gradient` (premium redesign spec 4.5): the wallet card leads the
+  // dashboard, so it alone carries the deep-green gradient accent —
+  // same gradient family as the wallet panel; the rest stay white.
+  if (gradient) {
+    return (
+      <div className="bg-gradient-to-br from-primary-700 via-primary-800 to-[#052e1b] border border-primary-900/40 rounded-[2rem] p-6 shadow-panel hover:-translate-y-0.5 transition-all duration-300 flex flex-col text-white">
+         <div className="w-11 h-11 rounded-xl bg-white/15 ring-1 ring-white/25 text-white flex items-center justify-center mb-4">{icon}</div>
+         <div className="text-[10px] font-black text-white/60 uppercase tracking-widest mb-1">{label}</div>
+         <div className={`${valueSmall ? "text-[22px]" : "text-3xl"} font-display font-black text-white leading-tight tabular-nums`}>{value}</div>
+         <div className="text-[12px] text-white/70 font-medium mt-1 flex-1">{sub}</div>
+         <button onClick={onAction} className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-black text-white uppercase tracking-widest hover:underline self-start min-h-[44px] py-2 px-1 -mx-1">
+            {actionIcon}{actionLabel}<ArrowRight size={13} />
+         </button>
+      </div>
+    );
+  }
   return (
     <div className="bg-white border border-slate-900/[0.07] rounded-[2rem] p-6 shadow-card hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-300 flex flex-col">
        <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary-500 to-teal-500 text-white shadow-cta flex items-center justify-center mb-4">{icon}</div>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProductDetailsPage } from "@/src/screens/ProductDetailsPage";
 import { JsonLd } from "@/src/components/seo/JsonLd";
-import { getProductById, getProductRating, getCategoryFaqs } from "@/src/lib/store-data";
+import { getProductById, getProductRating, getCategoryFaqs, getHomeData } from "@/src/lib/store-data";
 import { productJsonLd, breadcrumbJsonLd, OG_IMAGE, SITE_URL } from "@/src/lib/seo";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -86,6 +86,14 @@ export default async function ProductPage({ params }: Props) {
 
   const rating = await getProductRating(product.id);
   const faqs = await getCategoryFaqs(product.category);
+  // Related items (premium redesign 2026-12-05): same-category
+  // products from the home data set, best sellers first, self
+  // excluded — real catalog data only, capped at one rail of 8.
+  const home = await getHomeData(60);
+  const related = home.products
+    .filter((p) => p.id !== product.id && p.category === product.category)
+    .sort((a, b) => b.salesCount - a.salesCount)
+    .slice(0, 8);
 
   const crumbs: { name: string; path: string }[] = [
     { name: "Store", path: "/" },
@@ -135,6 +143,7 @@ export default async function ProductPage({ params }: Props) {
         }}
         rating={rating.count > 0 ? rating : null}
         faqs={faqs}
+        related={related}
       />
     </>
   );

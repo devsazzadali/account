@@ -25,6 +25,7 @@ const TRUST_CHIPS = [
 export function Banner({
   hero,
   compact = false,
+  topSearches,
 }: {
   hero: StorefrontSettings["hero"];
   /** Compact band for browse views (a category is selected or a search
@@ -33,18 +34,25 @@ export function Banner({
    *  screen — so there it condenses to a slim brand band and the offers
    *  lead instead. Same CMS copy, condensed composition. */
   compact?: boolean;
+  /** Real top categories by product count (StorePage derives them
+   *  from the loaded catalog) — rendered as one-tap search chips
+   *  under the hero search (G2G "TOP SEARCHES" pattern, spec 4.1). */
+  topSearches?: string[];
 }) {
   const headline = hero.headline ? splitStoreName(hero.headline) : null;
   const { setSearchQuery } = useSearch();
   const [heroQuery, setHeroQuery] = useState("");
-  const submitHeroSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    // Same SearchContext the header modal and the in-page box drive:
-    // submitting switches the storefront to the Search Results view.
-    setSearchQuery(heroQuery.trim());
+  const runSearch = (q: string) => {
+    // Same SearchContext the header modal drives: submitting switches
+    // the storefront to the Search Results view.
+    setSearchQuery(q.trim());
     document
       .getElementById("store-results")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const submitHeroSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    runSearch(heroQuery);
   };
 
   if (compact) {
@@ -53,7 +61,7 @@ export function Banner({
         <div className="absolute top-[-60%] left-[-10%] w-[50%] h-[220%] bg-primary-500/10 blur-[100px] rounded-full pointer-events-none"></div>
         <div className="absolute top-[20%] right-[-10%] w-[50%] h-[220%] bg-teal-500/10 blur-[100px] rounded-full pointer-events-none"></div>
         <div className="container mx-auto px-4 max-w-7xl relative z-10 py-6 md:py-8 flex items-center justify-center">
-          <h1 className="text-[1.7rem] leading-none sm:text-4xl font-display font-bold tracking-tight text-slate-900 italic text-center">
+          <h1 className="text-[1.7rem] leading-none sm:text-4xl font-display font-bold tracking-tight text-ink text-center">
             {headline ? (
               <>
                 {headline.head}
@@ -112,20 +120,20 @@ export function Banner({
               design's marketing headline (buy-side only: this store
               sells its own products, it does not buy). */}
           {headline ? (
-            <h1 className="text-[2.6rem] leading-[1.04] sm:text-6xl md:text-7xl lg:text-8xl font-display font-bold tracking-tight text-slate-900 italic">
+            <h1 className="text-[2rem] leading-[1.08] sm:text-5xl md:text-6xl font-display font-extrabold tracking-tight text-ink">
               {headline.head}
               {headline.head ? " " : ""}
               <span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">{headline.tail}</span>
             </h1>
           ) : (
-            <h1 className="text-4xl leading-[1.08] sm:text-5xl md:text-6xl font-display font-bold tracking-tight text-slate-900 max-w-3xl">
+            <h1 className="text-[1.8rem] leading-[1.14] sm:text-[2.6rem] md:text-5xl font-display font-extrabold tracking-tight text-ink max-w-3xl">
               Buy Digital Accounts,{" "}
               <span className="bg-gradient-to-r from-primary-600 via-emerald-500 to-teal-500 bg-clip-text text-transparent">Safely &amp; Securely</span>
             </h1>
           )}
 
           {/* Subheading */}
-          <p className="text-slate-500 text-base sm:text-lg md:text-xl font-sans font-light max-w-xl md:max-w-2xl mx-auto leading-relaxed px-1">
+          <p className="text-slate-500 text-[15px] sm:text-lg font-sans font-light max-w-xl md:max-w-2xl mx-auto leading-relaxed px-1">
             {hero.subheadline}
           </p>
 
@@ -154,21 +162,37 @@ export function Banner({
             </button>
           </form>
 
-          {/* Trust chips */}
-          <div className="flex flex-wrap items-stretch justify-center gap-2.5 sm:gap-3 pt-1">
+          {/* Top searches (spec 4.1, G2G pattern): the catalog's real
+              top categories as one-tap chips — each runs the same
+              search the field above does. */}
+          {topSearches && topSearches.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Popular:</span>
+              {topSearches.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => runSearch(name)}
+                  className="min-h-[36px] px-3.5 rounded-full bg-white border border-slate-200 text-[12px] font-bold text-slate-600 hover:border-primary-300 hover:text-primary-700 transition-all active:scale-95"
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Trust strip — one slim line (premium redesign spec 4.1):
+              icon + honest label per mechanism. The longer
+              explanations live on the product and checkout pages,
+              where the buyer acts on them; three stacked cards here
+              pushed the first products a full fold down. Labels stay
+              exactly the WS7-honest ones — no claim was added. */}
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-1" aria-label="How buying here works">
             {TRUST_CHIPS.map((chip) => (
-              <div
-                key={chip.title}
-                className="flex items-center gap-3 bg-white/85 backdrop-blur rounded-2xl border border-primary-100/80 shadow-card px-4 py-3 text-left"
-              >
-                <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary-500 to-teal-600 flex items-center justify-center shrink-0 shadow-cta">
-                  <chip.icon className="w-4.5 h-4.5 text-white" />
-                </span>
-                <span>
-                  <span className="block text-[13px] font-bold text-slate-900 leading-tight">{chip.title}</span>
-                  <span className="block text-[11px] text-slate-500 leading-tight mt-0.5">{chip.sub}</span>
-                </span>
-              </div>
+              <span key={chip.title} className="flex items-center gap-2 text-[12px] font-bold text-ink">
+                <chip.icon className="w-4 h-4 text-primary-600 shrink-0" />
+                {chip.title}
+              </span>
             ))}
           </div>
 

@@ -26,14 +26,19 @@ export function SkeletonBlock({ className = "" }: { className?: string }) {
 }
 
 export function SkeletonCard({ className = "" }: { className?: string }) {
+  // Matches the live product-card template (redesign 2026-12-05):
+  // square cover, two title lines, one price row — same silhouette so
+  // the grid never jumps when real cards land.
   return (
-    <div className={`rounded-[1.75rem] border border-slate-900/[0.07] bg-white p-4 shadow-card ${className}`} aria-hidden>
-      <div className="skeleton aspect-[4/3] w-full rounded-2xl" />
-      <div className="skeleton mt-4 h-4 w-3/4 rounded-md" />
-      <div className="skeleton mt-2 h-4 w-1/2 rounded-md" />
-      <div className="mt-4 flex items-center justify-between">
-        <div className="skeleton h-6 w-16 rounded-md" />
-        <div className="skeleton h-10 w-24 rounded-xl" />
+    <div className={`overflow-hidden rounded-card border border-slate-900/[0.06] bg-white shadow-card ${className}`} aria-hidden>
+      <div className="skeleton aspect-square w-full" />
+      <div className="p-3 sm:p-3.5">
+        <div className="skeleton h-4 w-11/12 rounded-md" />
+        <div className="skeleton mt-2 h-4 w-2/3 rounded-md" />
+        <div className="mt-3 flex items-center justify-between">
+          <div className="skeleton h-5 w-14 rounded-md" />
+          <div className="skeleton h-3 w-10 rounded-md" />
+        </div>
       </div>
     </div>
   );

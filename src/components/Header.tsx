@@ -275,7 +275,7 @@ export function Header({
                  <Store className="w-5 h-5 text-white" />
               </span>
             )}
-            <span className="font-display font-bold text-xl tracking-tight text-slate-900 group-hover:text-primary-600 transition-colors whitespace-nowrap">
+            <span className="font-display font-bold text-xl tracking-tight text-ink group-hover:text-primary-600 transition-colors whitespace-nowrap">
               <BrandWordmark
                 brand={brand}
                 accentClassName="text-gradient"
@@ -315,17 +315,10 @@ export function Header({
 
         {/* Right Actions */}
         <div className="flex items-center gap-1 sm:gap-4 shrink-0">
-          {/* Search entry point for touch layouts — the full search bar
-              above is desktop-only, so below lg this icon button opens
-              the same search modal (44px touch target). */}
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search"
-            className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-600 hover:text-primary-600 hover:bg-primary-50 transition-colors"
-          >
-            <Search className="w-5 h-5" />
-          </button>
+          {/* (Premium redesign 2026-12-05, Adopt #3: the duplicate
+              mobile search icon that lived here is removed — the
+              full-width search band under this bar is the single
+              mobile search entry; one search field per screen.) */}
           {user && !isEmailConfirmed && (
             <button
               type="button"
