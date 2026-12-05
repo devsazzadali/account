@@ -338,6 +338,30 @@ export function Header({
 
           {!loading && user ? (
             <>
+                {/* Mobile comms access (2026-12-05 comms round-trip test):
+                    the desktop cluster below is hidden under md, which left
+                    phone buyers with NO way to open the notifications panel
+                    or jump to messages. Same components, same props — just
+                    mounted for small screens too. */}
+                <div className="flex md:hidden items-center gap-2 text-slate-500">
+                    <Link
+                        href="/dashboard?tab=messages"
+                        title="Messages"
+                        aria-label="Open messages"
+                        className="hover:text-primary-600 transition-colors"
+                    >
+                        <MessageSquare className="w-5 h-5" />
+                    </Link>
+                    <div className="relative">
+                        <NotificationCenter
+                          notifications={notifications}
+                          unreadCount={unreadCount}
+                          onMarkAllRead={markAllRead}
+                          onMarkRead={markRead}
+                        />
+                    </div>
+                </div>
+
                 <div className="hidden md:flex items-center gap-2 lg:gap-4 text-slate-500">
                     {isCustomer && walletBalance !== null && (
                       <Link

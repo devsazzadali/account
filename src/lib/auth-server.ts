@@ -117,7 +117,7 @@ export async function ensureProfile(user: AuthUser) {
         userId: user.id,
         title: "Welcome to Account Store One",
         message:
-          "Your account is ready. Pay by card or from your wallet, track every order from your dashboard, and message support any time — every payment is held in escrow until you confirm delivery.",
+          "Your account is ready. Top up your wallet from the Wallet page, track every order from your dashboard, and message support any time — every payment is held in escrow until you confirm delivery.",
         type: "support",
       },
     })
