@@ -51,6 +51,12 @@ export async function POST(req: Request) {
   if (!Number.isFinite(amountNum) || amountNum <= 0) {
     return Response.json({ error: "Amount must be greater than zero" }, { status: 422 });
   }
+  // Wallets store Decimal(12,2) — an amount beyond the column's range
+  // otherwise dies as a raw database overflow (500) inside the
+  // transaction. Reject it as the input error it is.
+  if (amountNum > 999_999_999.99) {
+    return Response.json({ error: "Amount exceeds the maximum adjustable amount ($999,999,999.99)" }, { status: 422 });
+  }
   if (reason.length < 3) return Response.json({ error: "A reason is required for every wallet adjustment" }, { status: 422 });
   if (reason.length > 300) return Response.json({ error: "Reason is too long (max 300 characters)" }, { status: 422 });
 
