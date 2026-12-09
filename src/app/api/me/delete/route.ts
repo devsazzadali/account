@@ -86,6 +86,29 @@ async function sessionStillValid(req: Request): Promise<boolean> {
   }
 }
 
+/** Whether the caller holds a password credential, asked of the auth
+ *  service itself (GET /list-accounts). Returns null when the service
+ *  cannot answer — the caller then falls back to the app-DB probe.
+ *  (Problem hunt H2, 2026-12-09: the DB probe reads the neon_auth
+ *  snapshot once the app runs against a different database, so it can
+ *  miss a credential created after the snapshot; the hosted answer is
+ *  deployment-independent.) */
+async function hasCredentialAccountHosted(req: Request): Promise<boolean | null> {
+  if (!AUTH_BASE) return null;
+  try {
+    const res = await fetch(`${AUTH_BASE}/list-accounts`, {
+      headers: { cookie: req.headers.get("cookie") || "" },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json: any = await res.json().catch(() => null);
+    if (!Array.isArray(json)) return null;
+    return json.some((a: any) => a?.providerId === "credential");
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(req: Request) {
   const ctx = await getSessionContext(req);
   if (!ctx) return unauthorized();
@@ -104,10 +127,16 @@ export async function POST(req: Request) {
   // when it is wrong. (A social-only account has no password to check;
   // the typed DELETE confirmation remains its gate.)
   if (!currentPassword) {
-    const cred = await prisma.$queryRaw<{ n: number }[]>`
-      SELECT COUNT(*)::int AS n FROM neon_auth.account
-      WHERE "userId" = ${ctx.user.id} AND "providerId" = 'credential' AND password IS NOT NULL`;
-    if ((cred[0]?.n ?? 0) > 0) {
+    // Ask the auth service first (deployment-independent); the raw
+    // probe remains as the fallback for when it cannot answer.
+    let hasCredential = await hasCredentialAccountHosted(req);
+    if (hasCredential === null) {
+      const cred = await prisma.$queryRaw<{ n: number }[]>`
+        SELECT COUNT(*)::int AS n FROM neon_auth.account
+        WHERE "userId" = ${ctx.user.id} AND "providerId" = 'credential' AND password IS NOT NULL`;
+      hasCredential = (cred[0]?.n ?? 0) > 0;
+    }
+    if (hasCredential) {
       return Response.json(
         { error: "Enter your current password to delete your account." },
         { status: 422 },

@@ -135,9 +135,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const isAdmin = await hasStaffStanding(ctx);
   // Money-moving actions (refund, escrow-releasing completion) are
   // FULL-ADMIN only (WS1 finding): managers keep delivery/progress/
-  // proof work and — pending the owner's explicit ruling — dispute
-  // resolution, but they cannot move money through this endpoint,
-  // matching the 403 they already get from every money API.
+  // proof work and dispute resolution that does not move money
+  // (replaced / rejected), but they cannot move money through this
+  // endpoint, matching the 403 they already get from every money API.
+  // Dispute resolution as "refunded" joined the full-admin set by the
+  // owner's explicit ruling of 2026-12-09 (problem hunt M4): it credits
+  // the buyer's wallet in full, so it is money movement, not order work.
   const isFullAdmin = ctx.profile.role === "admin";
   const uid = ctx.user.id;
 
@@ -210,10 +213,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         if (!isFullAdmin) return forbidden();
         result = await adminRefundOrder(id);
         break;
-      case "resolve_dispute":
+      case "resolve_dispute": {
         if (!isAdmin) return forbidden();
-        result = await resolveDispute(id, body.resolution as "refunded" | "replaced" | "rejected");
+        // Owner ruling 2026-12-09 (problem hunt M4): a "refunded"
+        // resolution credits the buyer's wallet in full — executing it
+        // is FULL-ADMIN only. Managers keep the non-money resolutions
+        // (replaced / rejected) and full dispute visibility.
+        const resolution = body.resolution as "refunded" | "replaced" | "rejected";
+        if (resolution === "refunded" && !isFullAdmin) {
+          return forbidden("Only a full admin can resolve a dispute with a refund — it credits the buyer's wallet");
+        }
+        result = await resolveDispute(id, resolution);
         break;
+      }
       case "progress":
         if (!isAdmin) return forbidden();
         result = await addOrderProgress(id, String(body.note || ""));

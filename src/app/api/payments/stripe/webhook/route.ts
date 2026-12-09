@@ -64,7 +64,10 @@ export async function POST(req: Request) {
           const amountUsd = Number(session.amount_total || 0) / 100;
           if (userId && amountUsd > 0) await creditStripeTopup(userId, amountUsd, session.id);
         } else {
-          await markStripePaid(session.id);
+          // Problem hunt L7: hand the collected amount to the settle
+          // step so it can refuse a session that did not collect the
+          // order's full total.
+          await markStripePaid(session.id, session.amount_total);
           if (session.payment_intent) {
             await prisma.order.update({
               where: { stripeSessionId: session.id },

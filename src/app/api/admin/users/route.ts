@@ -75,6 +75,21 @@ async function POST_impl(req: Request) {
         (typeof json?.message === "string" && json.message) ||
         (typeof json?.error?.message === "string" && json.error.message) ||
         "Could not create the auth account";
+      // Problem hunt H2 follow-through (2026-12-09): the existence
+      // pre-check above reads neon_auth through the APP database,
+      // which post-flip is only a snapshot — a hosted account created
+      // after the snapshot would be missed there. The auth service
+      // itself still enforces uniqueness at sign-up, so map its
+      // "already exists" refusal onto the same explicit 409 the
+      // pre-check returns: never adopt an existing account silently,
+      // on either deployment.
+      const code = typeof json?.code === "string" ? json.code : "";
+      if (/already exists/i.test(message) || /USER_ALREADY_EXISTS/i.test(code)) {
+        return Response.json(
+          { error: "An account with this email already exists. If this person should become a manager, create their profile from the Customers screen instead — a new password cannot be set for an existing account here." },
+          { status: 409 },
+        );
+      }
       return Response.json({ error: message }, { status: 400 });
     }
     authUserId = String(json.user.id);

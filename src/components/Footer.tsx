@@ -106,6 +106,7 @@ export function Footer({
             </h3>
             <ul className="space-y-4 text-slate-500 text-sm">
               <li><Link href="/faq" className="inline-block py-2.5 hover:text-primary-600 transition-colors">FAQ</Link></li>
+              <li><Link href="/track" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Track Order</Link></li>
               <li><Link href="/buyer-protection" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Buyer Protection</Link></li>
               {!signedIn && (
                 <li><Link href="/login" className="inline-block py-2.5 hover:text-primary-600 transition-colors">Sign In</Link></li>

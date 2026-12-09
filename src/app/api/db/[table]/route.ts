@@ -377,7 +377,20 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
       }
       const include = wantsProductEmbed(table, sp) ? { product: true } : undefined;
       const rows = await model.findMany({ where, orderBy: orderBy.length ? orderBy : undefined, take, skip, include });
-      const data = shapeEmbed(serializeRows(rows as Row[]));
+      let data = shapeEmbed(serializeRows(rows as Row[]));
+      // Problem hunt L4 (2026-12-09): manual-stock products carry a
+      // synthetic 999 in the stock column ("effectively unlimited" in
+      // the admin's shorthand). The raw value leaked through this
+      // public read while the product pages show real availability, so
+      // the API contradicted the storefront. Non-staff reads now cap
+      // the exposed count at 99 — availability stays truthful (in
+      // stock vs out of stock is exact) without publishing the
+      // placeholder. Staff reads keep the real column for the console.
+      if (table === "products" && !ctx.isStaff) {
+        data = data.map((r) =>
+          typeof r.stock === "number" && r.stock > 99 ? { ...r, stock: 99 } : r,
+        );
+      }
       if (sp.get("single") === "1") {
         if (data.length !== 1) return fail(data.length === 0 ? "Row not found" : "Multiple rows returned", 406);
         return ok(data[0]);
@@ -551,11 +564,22 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
       // (AdminOrderDetails saves { internal_remarks } here). Strip every
       // other order field for managers; a PATCH carrying no allowed field
       // is rejected instead of silently no-op'ing.
-      if (table === "orders" && ctx.isManager) {
+      //
+      // Problem hunt L8 (2026-12-09): the same door stood open for FULL
+      // admins — an admin PATCH could rewrite order money/state fields
+      // directly, bypassing the order state machine and its refund /
+      // escrow side-effects (the route header already states money
+      // writes are denied here on purpose). The allowlist now applies
+      // to EVERY caller: the generic endpoint can only ever write
+      // internalRemarks on an order; all status / money / delivery
+      // changes go through /api/orders/:id actions, for admins too.
+      // AdminOrderDetails' remarks save is the only client of this
+      // PATCH, so nothing legitimate is lost.
+      if (table === "orders") {
         const remarks = body.internalRemarks;
         for (const k of Object.keys(body)) delete body[k];
         if (remarks === undefined)
-          return fail("Managers can only update internal remarks on orders", 403);
+          return fail("Orders can only be updated through the order actions — this endpoint accepts internal remarks only", 403);
         body.internalRemarks = remarks;
       }
       // Fix Round 6: same server-side expiry computation on update —

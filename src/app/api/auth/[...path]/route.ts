@@ -75,6 +75,21 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   // check therefore only ever bites genuinely new, unverified
   // sign-ups. Social sign-in is exempt by construction: the provider
   // (Google) has already verified the address.
+  //
+  // Session destruction (problem hunt H2, 2026-12-09): the session
+  // must die in the HOSTED Neon Auth store, not just in whichever
+  // database the app happens to point at. The original implementation
+  // deleted the session row through the app DB client — correct while
+  // the app DB *was* the Neon DB (Vercel), silently a no-op once the
+  // app runs against a different database (the XeonBD copy, whose
+  // local neon_auth schema is only a snapshot) while real sessions
+  // live in the hosted auth service. The gate now destroys the
+  // session through the auth service itself (POST /sign-out carrying
+  // the just-issued session cookie), which is database-independent,
+  // and keeps the row delete as a belt-and-braces second path for
+  // deployments where the app DB is the auth DB. A warning is logged
+  // whenever NEITHER path can be confirmed, so a weakened gate is
+  // never silent again.
   const gatePath = path.join("/");
   if (
     req.method === "POST" &&
@@ -84,10 +99,40 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
     try {
       const parsed = JSON.parse(new TextDecoder().decode(body));
       if (parsed?.user && parsed.user.emailVerified === false) {
+        let destroyed = false;
+        // Path 1 — the auth service destroys its own session. The
+        // cookie header is rebuilt from the upstream Set-Cookie values
+        // (name=value pairs only), exactly the credential the service
+        // just issued for this session.
+        const cookieHeader = setCookies
+          .map((c) => c.split(";")[0].trim())
+          .filter(Boolean)
+          .join("; ");
+        if (cookieHeader) {
+          try {
+            const signOut = await fetch(`${AUTH_BASE}/sign-out`, {
+              method: "POST",
+              headers: { cookie: cookieHeader, origin: url.origin },
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (signOut.ok) destroyed = true;
+          } catch {
+            // fall through to the row delete + warning below
+          }
+        }
+        // Path 2 — direct row delete (effective when the app DB is
+        // the Neon Auth database, e.g. the Vercel deployment).
+        let deletedRows = 0;
         if (parsed.token) {
-          await prisma
+          deletedRows = await prisma
             .$executeRaw`DELETE FROM neon_auth.session WHERE token = ${String(parsed.token)}`
             .catch(() => 0);
+          if (deletedRows > 0) destroyed = true;
+        }
+        if (!destroyed) {
+          console.warn(
+            `[auth-gate] could not confirm destruction of the unverified session for ${gatePath} (hosted sign-out failed, DB delete affected 0 rows) — cookie stripped, 403 still applied`,
+          );
         }
         resHeaders.delete("set-cookie");
         if (gatePath === "sign-in/email") {
