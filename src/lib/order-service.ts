@@ -297,8 +297,21 @@ async function creditWallet(tx: Tx, userId: string, amount: Prisma.Decimal, type
 
 async function debitWallet(tx: Tx, userId: string, amount: Prisma.Decimal, type: string, opts: { note?: string; referenceId?: string } = {}) {
   const wallet = await getWalletForUpdate(tx, userId);
-  if (dec(wallet.balance).lt(amount)) throw new ServiceError("Insufficient wallet balance", 402);
-  await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { decrement: amount } } });
+  if (amount.gt(0)) {
+    // Compare-and-set (problem hunt L6, 2026-12-09): the balance
+    // condition rides on the UPDATE itself — the same pattern the
+    // admin wallet-adjust endpoint adopted in WS1 — so two concurrent
+    // debits can no longer both pass a stale pre-check and drive the
+    // wallet negative. A count of 0 means the balance moved under us
+    // (or was insufficient to begin with).
+    const res = await tx.wallet.updateMany({
+      where: { id: wallet.id, balance: { gte: amount } },
+      data: { balance: { decrement: amount } },
+    });
+    if (res.count !== 1) throw new ServiceError("Insufficient wallet balance", 402);
+  } else if (dec(wallet.balance).lt(amount)) {
+    throw new ServiceError("Insufficient wallet balance", 402);
+  }
   await tx.walletTransaction.create({
     data: {
       walletId: wallet.id,
@@ -1795,9 +1808,27 @@ export async function maybeAutoCancelStaleOrder<T extends StaleOrderSnapshot>(or
   return (updated as unknown as T) ?? order;
 }
 
-export async function markStripePaid(sessionId: string) {
+export async function markStripePaid(sessionId: string, paidAmountTotalCents?: number | null) {
   const order = await prisma.order.findUnique({ where: { stripeSessionId: sessionId } });
   if (!order) throw new ServiceError("No order for this Stripe session", 404);
+  // Problem hunt L7 (2026-12-09): settle ONLY when the amount Stripe
+  // actually collected matches the order total. The session is created
+  // server-side from the order, so a mismatch means the session was
+  // not created for this order (or was tampered with) — never mark
+  // paid on a partial or foreign payment. A missing amount_total
+  // (older sessions) keeps the previous behaviour rather than
+  // stranding a legitimately paid order. Idempotency note:
+  // markPaidAndDeliver already no-ops for an order that is paid.
+  if (paidAmountTotalCents != null) {
+    const paidUsd = new Prisma.Decimal(paidAmountTotalCents).div(100);
+    const expected = dec(order.totalPrice);
+    if (paidUsd.minus(expected).abs().gt(new Prisma.Decimal("0.01"))) {
+      console.error(
+        `[stripe] amount mismatch for order ${order.id}: session paid $${paidUsd.toFixed(2)}, order total $${expected.toFixed(2)} — NOT settling`,
+      );
+      throw new ServiceError("Paid amount does not match the order total", 409);
+    }
+  }
   return withTx((tx) => markPaidAndDeliver(tx, order.id, "stripe"));
 }
 
