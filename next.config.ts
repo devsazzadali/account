@@ -62,9 +62,16 @@ const nextConfig: NextConfig = {
   // at src/app/favicon.ico/route.ts is shadowed by the platform's static
   // favicon handling (bare 404), so redirect at the config/platform level
   // instead — /icon (app/icon.tsx) is the site's real icon and serves 200.
+  //
+  // /shop (problem hunt L1, 2026-12-09): the conventional shop URL —
+  // shared links, typed URLs and old bookmarks land there; the catalog
+  // itself lives at /product, so send them on instead of 404ing.
+  // (/category/<slug> is handled by its route handler, which maps the
+  // slug to the category name the catalog understands.)
   async redirects() {
     return [
       { source: '/favicon.ico', destination: '/icon', permanent: false },
+      { source: '/shop', destination: '/product', permanent: true },
     ];
   },
 };

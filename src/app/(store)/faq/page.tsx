@@ -15,7 +15,7 @@ export default function FaqPage() {
         {
           heading: "How do I buy something?",
           body: [
-            "Create an account, open the product, and click Buy Now. At checkout you will see the exact total (product price plus a small service fee) before you commit. Placing the order reserves the stock for you; the order sits at Awaiting Payment until you pay.",
+            "Create an account, open the product, and click Buy Now. At checkout you will see the exact total before you commit — the price you see is the price you pay, with no service fee added. Placing the order reserves the stock for you; the order sits at Awaiting Payment until you pay.",
           ],
         },
         {

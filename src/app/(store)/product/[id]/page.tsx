@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ProductDetailsPage } from "@/src/screens/ProductDetailsPage";
 import { JsonLd } from "@/src/components/seo/JsonLd";
 import { getProductById, getProductRating, getCategoryFaqs, getHomeData } from "@/src/lib/store-data";
+import { computePublicStoreStats } from "@/src/lib/store-stats";
 import { productJsonLd, breadcrumbJsonLd, OG_IMAGE, SITE_URL } from "@/src/lib/seo";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -86,6 +87,10 @@ export default async function ProductPage({ params }: Props) {
 
   const rating = await getProductRating(product.id);
   const faqs = await getCategoryFaqs(product.category);
+  // M10: the seller trust card's figures, computed server-side so the
+  // SSR HTML carries the real aggregates (the card still refreshes
+  // from /api/store/stats in the browser).
+  const storeStats = await computePublicStoreStats().catch(() => null);
   // Related items (premium redesign 2026-12-05): same-category
   // products from the home data set, best sellers first, self
   // excluded — real catalog data only, capped at one rail of 8.
@@ -103,10 +108,10 @@ export default async function ProductPage({ params }: Props) {
     { name: "Store", path: "/" },
   ];
   if (product.category) {
-    // Category landing pages don't exist as routes yet (see
-    // SEO_PORT_REPORT.md) — the crumb points at the storefront until
-    // they are built.
-    crumbs.push({ name: product.category, path: "/" });
+    // Category deep link (problem hunt L1, 2026-12-09): the catalog
+    // honours ?category=<Name>, so the crumb lands on this product's
+    // category view of the shop.
+    crumbs.push({ name: product.category, path: `/product?category=${encodeURIComponent(product.category)}` });
   }
   crumbs.push({ name: product.title, path: `/product/${product.id}` });
 
@@ -148,6 +153,7 @@ export default async function ProductPage({ params }: Props) {
         rating={rating.count > 0 ? rating : null}
         faqs={faqs}
         related={related}
+        storeStats={storeStats}
       />
     </>
   );
