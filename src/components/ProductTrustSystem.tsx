@@ -10,10 +10,17 @@ import { fetchStoreStats } from "../lib/store-stats-client";
 // Real aggregates from /api/store/stats only. (The previous version
 // shipped hard-coded fiction: a fake seller name with 11,240 sales and a
 // 98.4% success rate.)
-export function SellerTrustCard() {
-  const [stats, setStats] = React.useState<any>(null);
+//
+// Problem hunt M10 (2026-12-09): the card used to render "—" for every
+// figure in the server HTML because the stats arrived only via a
+// client-side fetch after hydration. The product page now computes
+// the same block server-side (src/lib/store-stats.ts) and passes it
+// as `initialStats`, so the first render — and the SSR HTML — carries
+// the real numbers; the browser fetch below still refreshes them.
+export function SellerTrustCard({ initialStats }: { initialStats?: any } = {}) {
+  const [stats, setStats] = React.useState<any>(initialStats ?? null);
   React.useEffect(() => {
-    fetchStoreStats().then((j) => setStats(j?.stats || null)).catch(() => {});
+    fetchStoreStats().then((j) => { if (j?.stats) setStats(j.stats); }).catch(() => {});
   }, []);
 
   const name = stats?.store_name || "Account Store One";

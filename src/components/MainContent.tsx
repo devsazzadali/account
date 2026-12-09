@@ -344,6 +344,12 @@ export function MainContent({
   // Reviews paging (F-23): reveal loaded reviews in steps; the button
   // disappears once everything loaded is on screen.
   const [reviewsShown, setReviewsShown] = useState(4);
+  // Catalog paging (problem hunt M9, 2026-12-09): the shop/catalog
+  // grid renders in steps of 48 cards instead of the whole catalog at
+  // once — the full-catalog render made /product a ~730 KB document.
+  // Filtering/sorting still operate over the full loaded list; only
+  // the rendered window is capped, and any view change restarts it.
+  const [catalogShown, setCatalogShown] = useState(48);
 
   useEffect(() => {
     // Server-rendered data was passed in — nothing to fetch client-side.
@@ -429,7 +435,14 @@ export function MainContent({
     }
     return counts;
   }, [allProducts]);
-  const reviews = useMemo(() => dbReviews, [dbReviews]);
+  // Problem hunt L2 (2026-12-09): the homepage reviews wall shows
+  // THIS store's reviews only. Imported testimonials (carried over
+  // from the owner's Z2U shop at import time) are excluded here just
+  // as the stats API excludes them from the store's aggregates —
+  // before this fix the wall displayed six imported reviews under a
+  // "Customer Reviews" heading while /api/store/stats reported
+  // total_reviews 0, two surfaces telling two different stories.
+  const reviews = useMemo(() => dbReviews.filter((r: any) => !r.imported), [dbReviews]);
 
   // Reviews-wall aggregate (spec 4.1, Z2U pattern): the average and
   // the positive share of the reviews actually loaded — real numbers
@@ -506,6 +519,12 @@ export function MainContent({
     setDurationSel(null);
     setSortBy("featured");
   }, [selectedCategory]);
+
+  // M9: any change to what the catalog view contains restarts the
+  // rendered window at the first step.
+  useEffect(() => {
+    setCatalogShown(48);
+  }, [selectedCategory, searchQuery, sortBy, durationSel, kindTab, nameFilter, priceMin, priceMax, deliverySel]);
 
   // Durations actually present in this category view (for the spec
   // 4.2 duration chips) and the view's REAL aggregate rating (for the
@@ -1111,11 +1130,24 @@ export function MainContent({
                             )}
                         </div>
                     ) : (
+                        <>
                         <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
-                            {visibleProducts.map((item) => (
+                            {visibleProducts.slice(0, catalogShown).map((item) => (
                                 <ProductCard key={item.id} item={item} />
                             ))}
                         </div>
+                        {catalogShown < visibleProducts.length && (
+                            <div className="mt-10 flex justify-center">
+                                <button
+                                    type="button"
+                                    onClick={() => setCatalogShown((s) => s + 48)}
+                                    className="px-10 py-4 rounded-xl border border-primary-200 text-primary-600 text-xs font-bold uppercase tracking-widest hover:bg-primary-50 hover:border-primary-500 transition-all duration-300 shadow-sm"
+                                >
+                                    Show More Products ({visibleProducts.length - catalogShown} remaining)
+                                </button>
+                            </div>
+                        )}
+                        </>
                     )}
                 </div>
                 </div>
