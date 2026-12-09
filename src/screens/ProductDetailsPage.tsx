@@ -62,6 +62,7 @@ export function ProductDetailsPage({
   rating: ratingProp,
   faqs = [],
   related = [],
+  storeStats,
 }: {
   /** Server-rendered product from Prisma (SEO port). When provided, the
    *  screen renders it immediately — including in the SSR HTML — and the
@@ -76,6 +77,10 @@ export function ProductDetailsPage({
   /** Same-category products for the Related Items rail (server page
    *  derives them from the real catalog; empty = no rail). */
   related?: StoreProduct[];
+  /** Public store stats computed server-side (problem hunt M10) so
+   *  the SellerTrustCard's first render carries the real figures
+   *  instead of "—" placeholders. */
+  storeStats?: import("../lib/store-stats").PublicStoreStats | null;
 } = {}) {
   const params = useParams();
   const router = useRouter();
@@ -671,7 +676,7 @@ export function ProductDetailsPage({
             <div className="order-5"><DeliveryTimeline fulfilmentType={fulfilment} /></div>
 
             {/* Seller Trust Card */}
-            <div className="order-6"><SellerTrustCard /></div>
+            <div className="order-6"><SellerTrustCard initialStats={storeStats ?? undefined} /></div>
           </div>
         </div>
 

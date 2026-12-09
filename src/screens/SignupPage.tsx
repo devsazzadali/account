@@ -243,7 +243,7 @@ export function SignupPage() {
                                     type="email" autoComplete="email"
                                     required
                                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-4 pl-12 pr-4 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/5 transition-all shadow-sm"
-                                    placeholder="you@domain.com"
+                                    placeholder="Your email address"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                 />

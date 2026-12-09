@@ -13,6 +13,7 @@ export function StorePage({
   initialData,
   cms,
   shopMode = false,
+  initialCategory = "All",
 }: {
   initialData?: HomeData;
   cms: StorefrontSettings;
@@ -22,8 +23,11 @@ export function StorePage({
    *  (store-profile band, featured/trending rails). Category pills
    *  inside the catalog still switch categories in place. */
   shopMode?: boolean;
+  /** Category the catalog opens on — set by the shop route from the
+   *  ?category= deep link (problem hunt L1); "All" everywhere else. */
+  initialCategory?: string;
 }) {
-  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const { searchQuery } = useSearch();
 
   // Hero "Popular:" chips (spec 4.1): the catalog's real top
