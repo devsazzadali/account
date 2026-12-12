@@ -81,6 +81,14 @@ export async function POST(req: Request) {
     if (!sniffed || sniffed !== file.type) {
       return Response.json({ error: "File content does not match its declared type" }, { status: 415 });
     }
+    // Security weekly 2026-12-12: public purposes (avatars/profiles/
+    // branding) are world-readable — a buyer could host an arbitrary
+    // public text/PDF file under the store domain by naming the
+    // avatars purpose. Public purposes are images only; documents
+    // belong in the private purposes (messages/proofs/misc).
+    if (["avatars", "profiles", "branding"].includes(purpose) && !sniffed.startsWith("image/")) {
+      return Response.json({ error: "Profile and branding uploads must be images" }, { status: 415 });
+    }
 
     const upload = await prisma.upload.create({
       data: {

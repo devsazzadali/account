@@ -74,8 +74,16 @@ function stripCredentialsForManager<T extends Record<string, unknown>>(row: T): 
   const copy: Record<string, unknown> = { ...row };
   delete copy.credential_password;
   delete copy.credentialPassword;
+  delete copy.credential_username;
+  delete copy.credentialUsername;
+  // credential_notes carries every extra unit's login/password/2FA
+  // for multi-unit deliveries — same secret class (2026-12-12).
+  delete copy.credential_notes;
+  delete copy.credentialNotes;
   delete copy.two_factor_secret;
   delete copy.twoFactorSecret;
+  delete copy.recovery_email;
+  delete copy.recoveryEmail;
   delete copy.delivery_data;
   delete copy.deliveryData;
   return copy as T;

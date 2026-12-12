@@ -8,6 +8,65 @@ import { prisma } from "@/src/lib/db";
 
 const AUTH_BASE = process.env.NEON_AUTH_BASE_URL;
 
+/**
+ * Destroy an auth session at the source, via two independent paths
+ * (the email-verification gate's original approach): (1) the auth
+ * service signs the session out when given its cookie; (2) the
+ * session row is deleted directly (effective when the app DB is the
+ * auth DB). Returns true when either path confirmed destruction.
+ */
+async function destroyAuthSession(opts: {
+  cookieHeader?: string | null;
+  token?: string | null;
+  origin: string;
+}): Promise<boolean> {
+  let destroyed = false;
+  if (opts.cookieHeader) {
+    try {
+      const signOut = await fetch(`${AUTH_BASE}/sign-out`, {
+        method: "POST",
+        headers: { cookie: opts.cookieHeader, origin: opts.origin },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (signOut.ok) destroyed = true;
+    } catch {
+      // fall through to the row delete
+    }
+  }
+  if (opts.token) {
+    const deletedRows = await prisma
+      .$executeRaw`DELETE FROM neon_auth.session WHERE token = ${String(opts.token)}`
+      .catch(() => 0);
+    if (deletedRows > 0) destroyed = true;
+  }
+  return destroyed;
+}
+
+/**
+ * True when this auth user is a suspended CUSTOMER: profile role
+ * "user" with user_risk_profiles.is_blocked set. Staff roles are
+ * never "suspended customers" — admins cannot be suspended at all,
+ * and a suspended manager is deactivated staff-side, not locked out
+ * of sign-in. Fail-open: any lookup error reads as not suspended, so
+ * a database hiccup can never lock anyone out of auth.
+ */
+async function isSuspendedCustomer(userId: string): Promise<boolean> {
+  try {
+    const profile = await prisma.profile.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (!profile || profile.role !== "user") return false;
+    const rp = await prisma.userRiskProfile.findUnique({
+      where: { userId },
+      select: { isBlocked: true },
+    });
+    return !!rp?.isBlocked;
+  } catch {
+    return false;
+  }
+}
+
 async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
   if (!AUTH_BASE) {
     return Response.json({ error: "Auth is not configured (NEON_AUTH_BASE_URL missing)" }, { status: 500 });
@@ -32,6 +91,13 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
     const v = req.headers.get(name);
     if (v) headers.set(name, v);
   }
+  // Security weekly 2026-12-12: the auth service rate-limits by IP,
+  // but every proxied call arrived from 127.0.0.1, so one shared
+  // bucket covered all customers (and the limiter was off entirely).
+  // Forward the nginx-set X-Real-IP (not client-spoofable; the raw
+  // X-Forwarded-For chain is) as the single forwarded-for value.
+  const realIp = req.headers.get("x-real-ip");
+  if (realIp) headers.set("x-forwarded-for", realIp);
   if (!headers.has("origin")) {
     headers.set("origin", url.origin);
   }
@@ -99,36 +165,18 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
     try {
       const parsed = JSON.parse(new TextDecoder().decode(body));
       if (parsed?.user && parsed.user.emailVerified === false) {
-        let destroyed = false;
-        // Path 1 — the auth service destroys its own session. The
-        // cookie header is rebuilt from the upstream Set-Cookie values
-        // (name=value pairs only), exactly the credential the service
-        // just issued for this session.
+        // The cookie header is rebuilt from the upstream Set-Cookie
+        // values (name=value pairs only), exactly the credential the
+        // service just issued for this session.
         const cookieHeader = setCookies
           .map((c) => c.split(";")[0].trim())
           .filter(Boolean)
           .join("; ");
-        if (cookieHeader) {
-          try {
-            const signOut = await fetch(`${AUTH_BASE}/sign-out`, {
-              method: "POST",
-              headers: { cookie: cookieHeader, origin: url.origin },
-              signal: AbortSignal.timeout(10_000),
-            });
-            if (signOut.ok) destroyed = true;
-          } catch {
-            // fall through to the row delete + warning below
-          }
-        }
-        // Path 2 — direct row delete (effective when the app DB is
-        // the Neon Auth database, e.g. the Vercel deployment).
-        let deletedRows = 0;
-        if (parsed.token) {
-          deletedRows = await prisma
-            .$executeRaw`DELETE FROM neon_auth.session WHERE token = ${String(parsed.token)}`
-            .catch(() => 0);
-          if (deletedRows > 0) destroyed = true;
-        }
+        const destroyed = await destroyAuthSession({
+          cookieHeader,
+          token: parsed.token,
+          origin: url.origin,
+        });
         if (!destroyed) {
           console.warn(
             `[auth-gate] could not confirm destruction of the unverified session for ${gatePath} (hosted sign-out failed, DB delete affected 0 rows) — cookie stripped, 403 still applied`,
@@ -145,6 +193,72 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
             { status: 403 },
           );
         }
+      }
+      // ── Suspension gate (owner order, 2026-12-09) ────────────────
+      // A suspended customer (profile role "user" +
+      // user_risk_profiles.is_blocked) may not sign in at all: the
+      // just-created session is destroyed exactly like the
+      // unverified-email case above, and the caller gets a clear
+      // ACCOUNT_SUSPENDED 403 — never a generic wrong-password error.
+      // The check runs only AFTER the auth service accepted the
+      // credentials, so the suspension is revealed solely to someone
+      // who proved the password. Staff never land here:
+      // isSuspendedCustomer is false for them by construction.
+      if (
+        gatePath === "sign-in/email" &&
+        parsed?.user?.id &&
+        (await isSuspendedCustomer(parsed.user.id))
+      ) {
+        const cookieHeader = setCookies
+          .map((c) => c.split(";")[0].trim())
+          .filter(Boolean)
+          .join("; ");
+        const destroyed = await destroyAuthSession({
+          cookieHeader,
+          token: parsed.token,
+          origin: url.origin,
+        });
+        if (!destroyed) {
+          console.warn(
+            `[auth-gate] could not confirm destruction of the suspended session for sign-in/email (hosted sign-out failed, DB delete affected 0 rows) — cookie stripped, 403 still applied`,
+          );
+        }
+        resHeaders.delete("set-cookie");
+        return Response.json(
+          {
+            message:
+              "This account has been suspended and cannot sign in. Please contact support.",
+            code: "ACCOUNT_SUSPENDED",
+          },
+          { status: 403 },
+        );
+      }
+    } catch {
+      // Body was not JSON or the gate check failed — fall through and
+      // return the upstream response untouched rather than break auth.
+    }
+  }
+
+  // ── Suspension gate for live sessions (owner order, 2026-12-09) ──
+  // The browser learns "signed in" from this get-session passthrough.
+  // If the session belongs to a suspended customer, destroy it at the
+  // source (the caller's own cookie drives the auth-service sign-out;
+  // the session-row delete is the second path) and answer as
+  // signed-out, so an account suspended mid-session drops to
+  // signed-out on the browser's next poll instead of lingering until
+  // expiry. App APIs are independently closed by auth-server's
+  // fetchAuthUser check, so even a destruction failure cannot leak
+  // access — this gate simply re-fires on the next poll.
+  if (req.method === "GET" && gatePath === "get-session" && upstream.status === 200) {
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(body));
+      if (parsed?.user?.id && (await isSuspendedCustomer(parsed.user.id))) {
+        await destroyAuthSession({
+          cookieHeader: req.headers.get("cookie"),
+          token: parsed.session?.token,
+          origin: url.origin,
+        });
+        return Response.json(null, { status: 200 });
       }
     } catch {
       // Body was not JSON or the gate check failed — fall through and

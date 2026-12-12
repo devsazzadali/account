@@ -95,7 +95,13 @@ function parseFilters(sp: URLSearchParams): Row {
     if (op === "eq") where[field] = coerce(col, raw);
     else if (op === "neq") where[field] = { not: coerce(col, raw) };
     else if (op === "gt" || op === "gte" || op === "lt" || op === "lte") where[field] = { [op]: coerce(col, raw) };
-    else if (op === "ilike") where[field] = { contains: raw.replace(/%/g, ""), mode: "insensitive" };
+    else if (op === "ilike") {
+      // Security weekly 2026-12-12: LIKE wildcards in the needle made
+      // "%"/"_" match every row. Strip them; an all-wildcard needle
+      // must match nothing, never everything (contains:"" is all rows).
+      const needle = raw.replace(/[%_\\]/g, "");
+      where[field] = { contains: needle || "__secwk_no_match_9f3b__", mode: "insensitive" };
+    }
     else if (op === "in") where[field] = { in: raw.split(",").map((v) => coerce(col, v.trim())) };
     else if (op === "is") where[field] = raw === "null" ? null : coerce(col, raw);
   }
@@ -235,6 +241,10 @@ function policyFor(table: string, method: string, ctx: Ctx): Policy {
   if (t === "reviews" && method === "POST") return "deny";
   if (t === "reviews") return "strict";
   if (t === "messages" && method === "POST") return "user";
+  // Customer mark-read (both-sides chat round): PATCH is "user" but the
+  // PATCH handler restricts non-admins to flipping STORE-sent rows to
+  // read — nothing else. DELETE stays admin-only.
+  if (t === "messages" && method === "PATCH") return "user";
   if (t === "messages") return "strict";
   if (t === "inventory") return "strict";
   if (t === "profiles" && (method === "PATCH" || method === "DELETE")) return method === "PATCH" ? "user" : "strict";
@@ -299,6 +309,33 @@ function delegate(table: string): any {
 
 function wantsProductEmbed(table: string, sp: URLSearchParams): boolean {
   return table === "orders" && (sp.get("select") || "").includes("products(");
+}
+
+/**
+ * Security weekly 2026-12-12 (HIGH): managers read orders unscoped
+ * through this generic endpoint, and the full serialized row carried
+ * the buyer's delivered credentials — bypassing the credential
+ * stripping /api/orders and /api/orders/:id already enforce for
+ * managers (Reviewer A S2). credential_notes is included: multi-unit
+ * deliveries write every extra account's login/password/2FA into it.
+ * Full admins keep the complete row; buyers only ever see their own
+ * scoped rows (their vault), so only the manager view is stripped.
+ */
+const ORDER_SECRET_FIELDS = [
+  "credential_username",
+  "credential_password",
+  "credential_notes",
+  "two_factor_secret",
+  "recovery_email",
+  "delivery_data",
+];
+function stripOrderSecretsForManager(table: string, ctx: Ctx, rows: Row[]): Row[] {
+  if (table !== "orders" || !ctx.isManager || ctx.isAdmin) return rows;
+  return rows.map((r) => {
+    const copy: Row = { ...r };
+    for (const f of ORDER_SECRET_FIELDS) delete copy[f];
+    return copy;
+  });
 }
 
 function shapeEmbed(rows: Row[]): Row[] {
@@ -377,7 +414,7 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
       }
       const include = wantsProductEmbed(table, sp) ? { product: true } : undefined;
       const rows = await model.findMany({ where, orderBy: orderBy.length ? orderBy : undefined, take, skip, include });
-      let data = shapeEmbed(serializeRows(rows as Row[]));
+      let data = stripOrderSecretsForManager(table, ctx, shapeEmbed(serializeRows(rows as Row[])));
       // Problem hunt L4 (2026-12-09): manual-stock products carry a
       // synthetic 999 in the stock column ("effectively unlimited" in
       // the admin's shorthand). The raw value leaked through this
@@ -505,6 +542,7 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
                   data: {
                     userId: ownerId,
                     title: "Support replied to you",
+                    link: "/dashboard?tab=messages",
                     message: replyText.length > 140 ? `${replyText.slice(0, 140)}…` : replyText,
                     type: "support",
                   },
@@ -530,7 +568,7 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
                 const excerpt = `${uname}: ${plain.length > 120 ? `${plain.slice(0, 120)}…` : plain}`;
                 for (const a of admins) {
                   await prisma.notification.create({
-                    data: { userId: a.id, title: "New support message", message: excerpt, type: "support" },
+                    data: { userId: a.id, title: "New support message", message: excerpt, type: "support", link: "/admin/messages" },
                   });
                 }
               }
@@ -543,7 +581,7 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
         const pids = [...new Set(items.map((it) => it.productId as string).filter(Boolean))];
         for (const pid of pids) await prisma.$transaction((tx) => syncDerivedStock(tx, pid));
       }
-      return ok(serializeRows(created as unknown as Row[]));
+      return ok(stripOrderSecretsForManager(table, ctx, serializeRows(created as unknown as Row[])));
     }
 
     if (method === "PATCH") {
@@ -586,6 +624,34 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
       // this is also what makes the hub's bulk "Extend" work: PATCHing
       // the duration renews the listing from now.
       if (table === "products") applyListingDuration(body);
+      // Both-sides chat round (2026-12-11): the only message write a
+      // customer keeps is marking STORE-sent rows read (status
+      // 'unread' -> 'replied' on [ADMIN_INITIATED] rows, which is what
+      // drives their Unread tab/badge). Everything else — rewriting
+      // message text, flipping their own sent rows to hide them from
+      // the admin's unread count, ticket state — is stripped/rejected.
+      // Admins keep mark-read + ticket_status; managers are denied
+      // messages entirely above.
+      if (table === "messages" && !ctx.isAdmin) {
+        for (const k of Object.keys(body)) {
+          if (k !== "status") delete body[k];
+        }
+        if (body.status !== "replied")
+          return fail("Customers can only mark store messages as read", 403);
+      }
+      // Security weekly 2026-12-12 (HIGH): a buyer's notification PATCH
+      // was unrestricted — they could rewrite title/message/link and
+      // reassign the row to ANY user_id, forging a store notification
+      // (with a phishing link) in another customer's or an admin's
+      // bell. The only customer write the UI makes is mark-read
+      // (useRealtimeNotifications), so non-admins keep is_read only.
+      if (table === "notifications" && !ctx.isAdmin) {
+        for (const k of Object.keys(body)) {
+          if (k !== "isRead") delete body[k];
+        }
+        if (typeof body.isRead !== "boolean")
+          return fail("Customers can only mark notifications as read", 403);
+      }
       // Fix Round 7 (roles matrix): role changes are FULL-ADMIN only.
       // This used to strip `role` only for non-staff, which let any
       // moderator rewrite any user's role — including promoting
@@ -617,7 +683,12 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
       }
       const filters = parseFilters(sp);
       const scope = scopeFor(table, ctx);
-      const where = scope ? { AND: [filters, scope] } : filters;
+      const where =
+        table === "messages" && !ctx.isAdmin
+          ? { AND: [filters, ...(scope ? [scope] : []), { message: "[ADMIN_INITIATED]" }] }
+          : scope
+            ? { AND: [filters, scope] }
+            : filters;
       const existing = await model.findMany({ where, select: { id: true } });
       const updated: Row[] = [];
       for (const row of existing as { id: string }[]) {
@@ -642,7 +713,7 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
           }
         }
       }
-      return ok(serializeRows(updated as unknown as Row[]));
+      return ok(stripOrderSecretsForManager(table, ctx, serializeRows(updated as unknown as Row[])));
     }
 
     if (method === "DELETE") {
@@ -690,7 +761,7 @@ async function handle(req: Request, ctxParams: { params: Promise<{ table: string
         const pids = [...new Set((existing as Row[]).map((r) => r.productId as string).filter(Boolean))];
         for (const pid of pids) await prisma.$transaction((tx) => syncDerivedStock(tx, pid));
       }
-      return ok(serializeRows(existing as unknown as Row[]));
+      return ok(stripOrderSecretsForManager(table, ctx, serializeRows(existing as unknown as Row[])));
     }
 
     return fail("Method not allowed", 405);

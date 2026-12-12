@@ -122,7 +122,10 @@ export async function GET(req: Request) {
       rows = rows.map((r) => {
         const copy = { ...r };
         delete copy.credential_password;
+        delete copy.credential_username;
+        delete copy.credential_notes;
         delete copy.two_factor_secret;
+        delete copy.recovery_email;
         delete copy.delivery_data;
         return copy;
       });
